@@ -1,0 +1,104 @@
+// Electron writes ~/Documents/bedrock-v2/sticky.md; a plain browser falls back to localStorage.
+import { SEED, SEED_LINKS, key, parse, serialize, type Doc, type Layout, type Links, type Sessions } from "./model";
+
+type Bridge = {
+  load(): Promise<{ text: string | null; layout: string | null }>;
+  saveText(text: string): Promise<void>;
+  saveLayout(text: string): Promise<void>;
+  open?(how: Open): Promise<void>;
+  menu?(opts: { has: boolean; done: boolean; current?: string }): Promise<Choice | null>;
+  contexts?(ids: string[]): Promise<Record<string, number | null>>;
+  onContext?(fn: (id: string, tokens: number | null) => void): void;
+  onMode?(fn: (mode: "sticky" | "graph") => void): void;
+  fit?(w: number, h: number): Promise<void>;
+  plan?(w: number, h: number): Promise<{ target: { x: number; y: number; width: number; height: number }; home: { x: number; y: number } }>;
+  grow?(): Promise<void>;
+  shrink?(w: number, h: number): Promise<void>;
+};
+
+declare global {
+  interface Window {
+    v2?: Bridge;
+  }
+}
+
+/** How to open a task's terminal: resume `id`, fork `fork` into `id`, or start `id` on `prompt`. */
+export type Open = { id: string; fork?: string; prompt?: string; near?: string };
+export type Choice = { action: "open" | "new" | "fork" | "plug" | "unplug" | "toggle"; id?: string };
+
+export type Store = {
+  load(): Promise<{ doc: Doc; layout: Layout; links: Links; sessions: Sessions }>;
+  save(doc: Doc): void;
+  saveGraph(layout: Layout, links: Links, sessions: Sessions): void;
+  /** Context in use, in tokens, per session id (null: no such session on this machine). */
+  contexts(ids: string[]): Promise<Record<string, number | null>>;
+  onContext(fn: (id: string, tokens: number | null) => void): void;
+  open(how: Open): void;
+  menu(opts: { has: boolean; done: boolean; current?: string }): Promise<Choice | null>;
+};
+
+/** graph.json is `{ positions, links, sessions }`; older ones were the positions alone. */
+const graphFile = (text: string | null): { layout: Layout; links: Links; sessions: Sessions } | null => {
+  try {
+    if (!text) return null;
+    const o = JSON.parse(text);
+    if (o && typeof o === "object" && "positions" in o) return { layout: o.positions ?? {}, links: o.links ?? [], sessions: o.sessions ?? {} };
+    return { layout: o as Layout, links: [], sessions: {} };
+  } catch {
+    return null;
+  }
+};
+
+const browserBridge = (): Bridge => {
+  const get = (k: string): string | null => {
+    try {
+      return localStorage.getItem(k);
+    } catch {
+      return null;
+    }
+  };
+  const set = (k: string, v: string): void => {
+    try {
+      localStorage.setItem(k, v);
+    } catch {
+      /* private window: nothing persists */
+    }
+  };
+  return {
+    load: async () => ({ text: get("v2.sticky"), layout: get("v2.layout") }),
+    saveText: async (t) => set("v2.sticky", t),
+    saveLayout: async (t) => set("v2.layout", t),
+  };
+};
+
+export function createStore(): Store {
+  const bridge = window.v2 ?? browserBridge();
+  const store: Store = {
+    async load() {
+      const r = await bridge.load();
+      const text = r.text ?? SEED;
+      const { doc, legacy } = parse(text);
+      const saved = graphFile(r.layout);
+      const links = [...(saved?.links ?? (r.text === null ? SEED_LINKS : [])), ...legacy];
+      const seen = new Set<string>();
+      const unique = links.filter(([a, b]) => {
+        const k = `${key(a)}>${key(b)}`;
+        return !seen.has(k) && !!seen.add(k);
+      });
+      const layout = saved?.layout ?? {};
+      const sessions = saved?.sessions ?? {};
+      // Old markup (links in the text, sublist headings) is rewritten plain, once.
+      if (serialize(doc) !== r.text) store.save(doc);
+      if (legacy.length || !saved || !r.layout?.includes('"positions"')) store.saveGraph(layout, unique, sessions);
+      return { doc, layout, links: unique, sessions };
+    },
+    save: (doc) => void bridge.saveText(serialize(doc)),
+    saveGraph: (layout, links, sessions) => void bridge.saveLayout(JSON.stringify({ positions: layout, links, sessions }, null, 2)),
+    contexts: async (ids) => (bridge.contexts ? bridge.contexts(ids) : Object.fromEntries(ids.map((id) => [id, null]))),
+    onContext: (fn) => bridge.onContext?.(fn),
+    open: (how) => void bridge.open?.(how),
+    // Without the app (a plain browser) the only thing a right-click can do is done/not done.
+    menu: async (opts) => (bridge.menu ? bridge.menu(opts) : { action: "toggle" }),
+  };
+  return store;
+}

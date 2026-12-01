@@ -1,0 +1,167 @@
+:root {
+  --bg: #f5f5f4;
+  --card: #ffffff;
+  --ink: #161618;
+  --ink-2: #4a4a4e;
+  --muted: #8a8a8f;
+  --dot: #ad1a66;
+  --line: #ad1a66;
+  --strip: #ebebe9;
+  font: 13px/1.4 system-ui, -apple-system, "Helvetica Neue", sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--card);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+.app { position: fixed; inset: 0; }
+/* Graph mode: the window's own background turns canvas, so the area the window opens into is never blank. */
+html:has(.app.wide), html:has(.app.wide) body { background: var(--bg); }
+
+/* Everything sits under the top line, which is the same in both views. */
+#graph { position: absolute; inset: 36px 0 0 0; visibility: hidden; }
+/* Above the card while the dots fly, so they land on top of its rows. */
+.app.graph #graph { visibility: visible; z-index: 4; }
+
+.flip {
+  all: unset;
+  flex: none;
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--muted);
+  transition: color 0.2s, opacity 0.22s;
+  -webkit-app-region: no-drag;
+}
+.flip:hover { color: var(--ink); }
+.header .flip { margin-left: auto; min-width: 40px; text-align: right; }
+
+/* In sticky mode the card IS the window: no margin, no shadow — macOS draws the frame. */
+.card {
+  position: absolute;
+  z-index: 3;
+  top: 36px;
+  left: 0;
+  width: 300px;
+  max-height: 640px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--card);
+  transition: background-color 0.22s;
+}
+/* The paper fades to show the canvas behind it as the tasks leave; the dots are already nodes. */
+.card.bare { background: transparent; pointer-events: none; }
+.card.nodots .dot { visibility: hidden; }
+.card.bare .add, .card.bare .text, .card.bare .more { opacity: 0; }
+
+.header {
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  /* The window's title bar: the traffic lights sit in the left padding; drag it to move the window. */
+  padding: 9px 16px 9px 76px;
+  background: var(--strip);
+  -webkit-app-region: drag;
+}
+.title {
+  display: block;
+  max-width: 150px;
+  min-height: 18px;
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+  outline: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.title:empty::before { content: attr(data-placeholder); color: var(--muted); font-weight: 400; }
+.body { padding: 7px 6px 7px 18px; overflow-y: auto; }
+.card.gone { visibility: hidden; }
+
+ul { list-style: none; margin: 0; padding: 0; }
+/* Rows align to their first line: the circle sits on it however many lines the name wraps to. */
+li { display: flex; align-items: flex-start; gap: 9px; min-height: 28px; padding: 5px 0; }
+
+.dot {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  /* The task's session: grey without one, blue to red as its context fills. */
+  background: var(--ring, #9a9a9e);
+  cursor: pointer;
+  /* Centred on the first line (13px × 1.4 = 18.2px tall). */
+  margin-top: 1.1px;
+}
+li.done .dot { background: transparent; border: 2px solid var(--ring, #9a9a9e); }
+li.draft .dot { opacity: 0.5; }
+
+/* The + on the right, level with the first line like the circle: a 16px square, faint until the row is hovered. */
+.more {
+  all: unset;
+  position: absolute;
+  top: 1.1px;
+  right: 0;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  text-align: center;
+  font-size: 15px;
+  line-height: 16px;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, color 0.15s;
+}
+li[data-id]:hover .more { opacity: 1; }
+.more:hover { color: var(--ink); }
+ul.sorting .more, li.draft .more { visibility: hidden; }
+/* A row being dragged lifts above the others and follows the pointer. */
+li.dragging { position: relative; z-index: 2; background: var(--card); cursor: grabbing; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12); border-radius: 8px; }
+ul.sorting .text { cursor: grabbing; }
+
+/* The + stands at the right edge, in room the line always keeps for it. */
+.line { position: relative; flex: 1; min-width: 0; padding-right: 22px; }
+.text { outline: none; cursor: default; white-space: pre-wrap; word-break: break-word; transition: opacity 0.22s; }
+li.done .text { color: var(--muted); }
+/* The text cursor only while a name is being written, not on every pass over the list. */
+.text[contenteditable="plaintext-only"] { cursor: text; }
+
+.add {
+  all: unset;
+  display: inline-block;
+  margin: 4px 0 0 0;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+  transition: opacity 0.22s, color 0.2s;
+}
+.add:hover { color: var(--ink); }
+
+.prompt {
+  all: unset;
+  position: absolute;
+  z-index: 1;
+  min-width: 160px;
+  transform: translateY(-50%);
+  font: 10px/1.2 system-ui, -apple-system, "Helvetica Neue", sans-serif;
+  color: var(--ink);
+  padding: 0 2px;
+}
+.prompt::placeholder { color: var(--muted); }
