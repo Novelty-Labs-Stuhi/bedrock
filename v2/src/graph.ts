@@ -1,12 +1,13 @@
 // The graph: the sticky's tasks as nodes, and lines between the linked ones. A click on a
-// node opens its Claude session in a terminal; right-click for the session menu (new, fork,
-// plug in, done). ⇧-click a node to draw a line out of it: click empty space and a new task
+// node opens its Claude session in a terminal; right-click opens a wheel of slices round it
+// (New task, Fork, done, …) — the first two draw a line out of the node to wherever the next click puts the new task. ⇧-click a node to draw a line out of it: click empty space and a new task
 // grows there, already linked; click another node and the two are joined; the same node or
-// Esc lets go. A click on empty space with nothing in hand writes a new task right there. A node's colour is its Claude session's context: grey
-// without one, blue to red as it fills.
+// Esc lets go. A click on empty space with nothing in hand writes a new task right there. Every node is
+// grey; hovering one shows how full its session's context is.
 import cytoscape, { type Core, type NodeSingular, type Position } from "cytoscape";
 import cola from "cytoscape-cola";
 import { NO_SESSION, key, type Doc, type Point, type Task } from "./model";
+import { GAP, ringFor, wheel, type Slice } from "./wheel";
 
 cytoscape.use(cola);
 
@@ -26,12 +27,14 @@ const FONT = 'system-ui, -apple-system, "Helvetica Neue", sans-serif';
 
 /** A task's colour (its session's), and a word for the hover name (the context, e.g. "392k"). */
 export type Ring = { color: string; note?: string };
+/** A task drawn out of another from the menu: on the same session, or a fork of it. */
+export type How = "same" | "fork";
 
 type Actions = {
   open(id: string): void;
   menu(id: string): void;
   create(text: string, at: Point): void;
-  spawn(from: string, text: string, at: Point): void;
+  spawn(from: string, text: string, at: Point, how?: How): void;
   link(from: string, to: string): void;
   moved(): void;
 };
@@ -43,7 +46,10 @@ function style(): cytoscape.StylesheetJson {
   const node = {
     width: SIZE,
     height: SIZE,
-    "background-color": NO_SESSION,
+    // A ring: still to do. Done fills it in.
+    "background-color": css("--bg"),
+    "border-width": 3,
+    "border-color": css("--node") || NO_SESSION,
     // No names on the graph: a node is its task, and the sticky holds the words.
     "overlay-opacity": 0,
   };
@@ -58,7 +64,7 @@ function style(): cytoscape.StylesheetJson {
         height: "data(size)",
         // The name is there only while the pointer is on the node, as Bedrock draws it.
         label: "data(name)",
-        color: css("--ink"),
+        color: css("--on-bg") || css("--ink"),
         "font-family": FONT,
         "font-size": "data(font)",
         "text-valign": "center",
@@ -73,7 +79,7 @@ function style(): cytoscape.StylesheetJson {
         "text-background-opacity": 0,
         "text-background-padding": "2px",
         "text-background-shape": "roundrectangle",
-        "background-color": "data(color)",
+        "border-color": "data(color)",
         "transition-property": "width, height, opacity",
         "transition-duration": FADE,
       },
@@ -81,9 +87,9 @@ function style(): cytoscape.StylesheetJson {
     { selector: "node.task.hover", style: { "text-opacity": 1, "text-background-opacity": 0.85, "z-index": 10 } },
     {
       selector: "node.task.done",
-      style: { "background-color": css("--bg"), "border-width": 3, "border-color": "data(color)" },
+      style: { "background-color": "data(color)" },
     },
-    { selector: "node.task.folded", style: { width: DOT, height: DOT, "text-opacity": 0 } },
+    { selector: "node.task.folded", style: { width: DOT, height: DOT, "text-opacity": 0, "border-width": 2 } },
     { selector: "node.task.fresh", style: { opacity: 0.45, "text-opacity": 0 } },
     { selector: "node.draft", style: { ...node, label: "", opacity: 0.45 } },
     {
@@ -100,7 +106,7 @@ function style(): cytoscape.StylesheetJson {
     // The line in hand: its loose end is an invisible point that follows the pointer.
     { selector: "node.aim", style: { width: 1, height: 1, opacity: 0, events: "no" } },
     { selector: "edge.aim", style: { opacity: 0.6, events: "no" } },
-    { selector: "node.task.source", style: { "underlay-color": css("--ink"), "underlay-opacity": 0.18, "underlay-padding": 9, "underlay-shape": "ellipse" } },
+    { selector: "node.task.source", style: { "underlay-color": css("--on-bg") || css("--ink"), "underlay-opacity": 0.18, "underlay-padding": 9, "underlay-shape": "ellipse" } },
   ] as unknown as cytoscape.StylesheetJson;
 }
 
@@ -111,6 +117,8 @@ export class Graph {
   private closedAt = 0;
   /** The node a line is being drawn out of. */
   private source: NodeSingular | null = null;
+  /** Set when the line came from the wheel: on the same session (+), or a fork, which only makes a new task. */
+  private how: How | undefined;
 
   constructor(
     private container: HTMLElement,
@@ -129,9 +137,11 @@ export class Graph {
       if (this.input) return this.input.blur();
       if (performance.now() - this.closedAt < 400) return;
       const from = this.source;
-      if (!from) return (e.originalEvent as MouseEvent | undefined)?.shiftKey ? this.aim(n) : this.on.open(n.id());
+      if (!from) return (e.originalEvent as MouseEvent | undefined)?.shiftKey ? this.hold(n) : this.on.open(n.id());
+      const how = this.how;
       this.drop();
-      if (from.id() !== n.id()) this.on.link(from.id(), n.id());
+      // Dropped on another node, the line joins the two — ⇧-click's, or the wheel's + (a fork only makes a new task).
+      if (how !== "fork" && from.id() !== n.id()) this.on.link(from.id(), n.id());
     });
     this.cy.on("tap", (e) => {
       if (e.target !== this.cy) return;
@@ -139,8 +149,9 @@ export class Graph {
       // The click that closed a name field is only that.
       if (performance.now() - this.closedAt < 400) return;
       const from = this.source;
+      const how = this.how;
       this.drop();
-      this.prompt(e.position, from ?? undefined);
+      this.prompt(e.position, from ?? undefined, how);
     });
     this.cy.on("mousemove", (e) => {
       if (this.source) this.cy.getElementById("aim").position({ ...e.position });
@@ -190,7 +201,7 @@ export class Graph {
       this.cy.edges(":not(.draft)").remove();
       for (const [source, target] of edges) {
         const parent = doc.tasks.find((t) => t.id === source);
-        this.cy.add({ group: "edges", data: { id: `${source}>${target}`, source, target, color: parent ? ring(parent).color : NO_SESSION } });
+        this.cy.add({ group: "edges", data: { id: `${source}>${target}`, source, target, color: parent ? ring(parent).color : css("--node") || NO_SESSION } });
       }
       this.cy.nodes(".task").forEach((n) => {
         const size = sizeFor(n.connectedEdges(":not(.draft)").length);
@@ -201,6 +212,11 @@ export class Graph {
     });
     // Made on the graph: it starts as faint as the draft it replaces, then fades up.
     if (fresh.length) requestAnimationFrame(() => fresh.forEach((n) => n.removeClass("fresh")));
+  }
+
+  /** The colours changed in Settings: the stylesheet is read off the page again. */
+  restyle(): void {
+    (this.cy.style() as unknown as { fromJson(json: unknown): { update(): void } }).fromJson(style()).update();
   }
 
   /** Points taken by every task node but these. */
@@ -237,12 +253,78 @@ export class Graph {
     return out;
   }
 
+  /** From the menu: a line out of this task, and the next click on empty space makes the new one there. */
+  aim(id: string, how: How): void {
+    const n = this.cy.getElementById(id);
+    if (n.nonempty()) this.hold(n as NodeSingular, how);
+  }
+
   /** A line out of this node, its loose end on the pointer, until the next click. */
-  private aim(from: NodeSingular): void {
+  private hold(from: NodeSingular, how?: How): void {
+    this.drop();
     this.source = from;
+    this.how = how;
     from.addClass("source");
     this.cy.add({ group: "nodes", data: { id: "aim" }, position: { ...from.position() }, classes: "aim" });
     this.cy.add({ group: "edges", data: { id: "aim-edge", source: from.id(), target: "aim", color: from.data("color") }, classes: "aim" });
+  }
+
+  /** From the menu: the task's name in a box beside its node; Enter keeps it, Escape drops it. */
+  rename(id: string, was: string, done: (text: string) => void): void {
+    const n = this.cy.getElementById(id);
+    if (n.empty()) return;
+    this.input?.blur();
+    const input = document.createElement("input");
+    input.className = "prompt";
+    input.value = was;
+    const r = n.renderedPosition();
+    const z = this.cy.zoom();
+    input.style.left = `${this.container.offsetLeft + r.x + (n.width() / 2 + NAME_MARGIN) * z}px`;
+    input.style.top = `${this.container.offsetTop + r.y}px`;
+    input.style.fontSize = `${NAME_FONT * z}px`;
+    this.container.parentElement!.append(input);
+    this.input = input;
+    let cancelled = false;
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.isComposing) input.blur();
+      if (e.key === "Escape") {
+        cancelled = true;
+        input.blur();
+      }
+    });
+    input.addEventListener("blur", () => {
+      input.remove();
+      if (this.input === input) this.input = null;
+      this.closedAt = performance.now();
+      const text = input.value.trim();
+      if (!cancelled && text !== was) done(text);
+    });
+    requestAnimationFrame(() => {
+      input.focus();
+      input.select();
+    });
+  }
+
+  /**
+   * The wheel round this node; resolves to the slice picked, or null. A node too near the
+   * window's edge for the whole ring first glides in, the graph with it.
+   */
+  async wheel(id: string, slices: Slice[]): Promise<string | null> {
+    const n = this.cy.getElementById(id);
+    if (n.empty()) return null;
+    this.input?.blur();
+    n.removeClass("hover");
+    const radius = ((n.data("size") as number) ?? SIZE) / 2 * this.cy.zoom();
+    const reach = radius + GAP + ringFor(radius) + 6;
+    const r = n.renderedPosition();
+    // Into the window if there is room for it; centred on the axis where there is not.
+    const fit = (v: number, size: number): number => (size < reach * 2 ? size / 2 : Math.max(reach, Math.min(v, size - reach))) - v;
+    const by = { x: fit(r.x, this.container.clientWidth), y: fit(r.y, this.container.clientHeight) };
+    if (Math.hypot(by.x, by.y) > 1) await this.cy.animation({ panBy: by, duration: 180, easing: "ease-out-cubic" } as never).play().promise();
+    const at = n.renderedPosition();
+    const pick = await wheel(this.container, { x: at.x, y: at.y }, radius, n.data("color") as string, slices);
+    this.closedAt = performance.now();
+    return pick;
   }
 
   /** Lets go of the line in hand, if any. */
@@ -250,6 +332,7 @@ export class Graph {
     if (!this.source) return;
     this.source.removeClass("source");
     this.source = null;
+    this.how = undefined;
     this.cy.remove("#aim, #aim-edge");
   }
 
@@ -257,7 +340,7 @@ export class Graph {
    * A faint node where the new task will be, a line to its parent if it has one, and a
    * caret under it for the name. Enter makes it real; Escape or an empty name drops it.
    */
-  private prompt(at: Position, from?: NodeSingular): void {
+  private prompt(at: Position, from?: NodeSingular, how?: How): void {
     this.input?.blur();
     const draft = this.cy.add({
       group: "nodes",
@@ -296,7 +379,7 @@ export class Graph {
       const text = input.value.trim();
       if (!text || cancelled) return;
       const to = { x: at.x, y: at.y };
-      if (from) this.on.spawn(from.id(), text, to);
+      if (from) this.on.spawn(from.id(), text, to, how);
       else this.on.create(text, to);
     });
     requestAnimationFrame(() => input.focus());

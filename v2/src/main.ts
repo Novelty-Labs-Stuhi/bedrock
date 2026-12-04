@@ -1,14 +1,21 @@
 import "./style.css";
 import { Graph } from "./graph";
-import { edges, key, newId, sessionColor, sessionOf, type Doc, type Layout, type Links, type Point, type Sessions, type Task } from "./model";
-import type { Ring } from "./graph";
-import { toGraph, toSticky } from "./morph";
+import { NO_SESSION, edges, key, newId, sessionOf, type Doc, type Layout, type Links, type Point, type Sessions, type Task } from "./model";
+import type { How, Ring } from "./graph";
+import { at, toGraph, toSticky } from "./morph";
+import { DEFAULTS, paint, settingsPage } from "./settings";
 import { Sticky } from "./sticky";
-import { createStore } from "./store";
+import { createStore, type Choice } from "./store";
+import { ICONS, type Slice } from "./wheel";
 
 async function start() {
   const root = document.getElementById("app")!;
   const store = createStore();
+  // The colours from Settings, on the page before anything is drawn in them.
+  let nodeColor = NO_SESSION;
+  const colours = { ...DEFAULTS, ...(await window.v2?.settings?.()) };
+  nodeColor = colours.node;
+  paint(colours);
   const loaded = await store.load();
   const doc: Doc = loaded.doc;
   let layout: Layout = loaded.layout;
@@ -17,11 +24,12 @@ async function start() {
   /** Context in use per session id, as last read off its file (null: not on this machine). */
   const context = new Map<string, number | null>();
   const sessionFor = (t: Task) => sessionOf(sessions[key(t.text)]);
+  // Every node grey; the hover name still says how full its session's context is.
   const ring = (t: Task): Ring => {
     const id = sessionFor(t);
-    if (!id) return { color: sessionColor(null) };
+    if (!id) return { color: nodeColor };
     const tokens = context.get(id);
-    return { color: sessionColor(tokens), note: tokens == null ? "no session file" : `${Math.round(tokens / 1000)}k` };
+    return { color: nodeColor, note: tokens == null ? "no session file" : `${Math.round(tokens / 1000)}k` };
   };
   const dotRing = (t: Task) => ring(t).color;
   /** Reads the context of every session not read yet; the main process then reports changes. */
@@ -34,7 +42,7 @@ async function start() {
   let mode: "sticky" | "graph" = "sticky";
   let busy = false;
   /** Where the sticky sat on screen before the graph opened. */
-  let home = { x: window.screenX, y: window.screenY };
+  let home = { ...at };
 
   const commit = (): void => {
     store.save(doc);
@@ -59,21 +67,6 @@ async function start() {
     if (!at) return;
     layout[key(text)] = at;
     store.saveGraph(layout, links, sessions);
-  };
-
-  /**
-   * A follow-up carries on its parent's session; once one follow-up already does, the next
-   * is a fork of it instead (made the first time that task is opened).
-   */
-  const follow = (pk: string, ck: string): void => {
-    const s = sessions[pk];
-    if (!s) return;
-    if (!("id" in s)) {
-      sessions[ck] = { forkOf: s.forkOf };
-      return;
-    }
-    const taken = links.some(([a, b]) => a === pk && b !== ck && (sessions[b] as { id?: string } | undefined)?.id === s.id);
-    sessions[ck] = taken ? { forkOf: s.id } : { id: s.id };
   };
 
   const task = (id: string) => doc.tasks.find((x) => x.id === id);
@@ -106,7 +99,7 @@ async function start() {
       const fresh = crypto.randomUUID();
       sessions[k] = { id: fresh };
       resession();
-      store.open({ id: fresh, prompt: t.text, near: parentSession(k) });
+      store.open({ id: fresh, near: parentSession(k) });
     },
     fork(id: string, from?: string) {
       const t = task(id);
@@ -123,16 +116,74 @@ async function start() {
       if (!t) return;
       const k = key(t.text);
       const s = sessions[k];
-      const pick = await store.menu({ has: !!s, done: t.done, current: sessionOf(s) });
+      const opts = { has: !!s, done: t.done, current: sessionOf(s) };
+      let pick: Choice | null;
+      if (mode === "graph") {
+        // On the graph the menu is a wheel round the node: the same slices on every node, the two
+        // that need a session faint on a task without one.
+        const slices: Slice[] = [
+          { id: "task", label: "New task", icon: ICONS.task },
+          { id: "fork", label: "Fork", icon: ICONS.fork, off: !s },
+          { id: "plug", label: "Plug in", icon: ICONS.plug },
+          { id: "detach", label: "New session", icon: ICONS.fresh, off: !s },
+          { id: "toggle", label: t.done ? "Not done" : "Done", icon: t.done ? ICONS.undone : ICONS.done },
+          { id: "rename", label: "Rename", icon: ICONS.rename },
+          { id: "delete", label: "Delete", icon: ICONS.delete },
+        ];
+        const slice = await graph.wheel(id, slices);
+        if (!slice) return;
+        // Which session to plug into is a list of names: that one stays a menu.
+        pick = slice === "plug" ? await store.menu({ ...opts, plug: true }) : ({ action: slice } as Choice);
+        if (pick?.action === "toggle" && slice === "plug") return;
+      } else pick = await store.menu(opts);
       if (!pick) return;
       if (pick.action === "toggle") return actions.toggle(id);
-      if (pick.action === "open") return terminal.open(id);
-      if (pick.action === "new") return terminal.fresh(id);
-      if (pick.action === "fork") return terminal.fork(id);
-      if (pick.action === "unplug") delete sessions[k];
-      if (pick.action === "plug" && pick.id) sessions[k] = { id: pick.id };
-      resession();
+      if (pick.action === "delete") return actions.rename(id, "");
+      if (pick.action === "rename") {
+        if (mode === "graph") graph.rename(id, t.text, (text) => text && actions.rename(id, text));
+        else sticky.rename(id);
+        return;
+      }
+      // Plugged into a session that already exists; or let go of its own, so the next click starts a fresh one.
+      if (pick.action === "plug") {
+        sessions[k] = { id: pick.id };
+        return resession();
+      }
+      if (pick.action === "detach") {
+        delete sessions[k];
+        return resession();
+      }
+      // A new task, on this one's session or a fork of it: drawn out of the node on the graph,
+      // written right under the row on the sticky.
+      const how: How = pick.action === "fork" ? "fork" : "same";
+      if (mode === "graph") graph.aim(id, how);
+      else sticky.under(id, how);
     },
+  };
+
+  /**
+   * A follow-up carries on its parent's session; once one follow-up already does, the next
+   * is a fork of it instead (made the first time that task is opened).
+   */
+  const follow = (pk: string, ck: string, how?: How): void => {
+    const s = sessions[pk];
+    if (!s) return;
+    const id = sessionOf(s);
+    // Asked for from the menu: the very same session, or a fork of it.
+    if (how === "same" && id) {
+      sessions[ck] = { id };
+      return;
+    }
+    if (how === "fork" && id) {
+      sessions[ck] = { forkOf: id };
+      return;
+    }
+    if (!("id" in s)) {
+      sessions[ck] = { forkOf: s.forkOf };
+      return;
+    }
+    const taken = links.some(([a, b]) => a === pk && b !== ck && (sessions[b] as { id?: string } | undefined)?.id === s.id);
+    sessions[ck] = taken ? { forkOf: s.id } : { id: s.id };
   };
 
   const actions = {
@@ -150,16 +201,22 @@ async function start() {
       if (mode === "graph" && at) graph.nudge(id).then(remember);
     },
     /** A task grown off another: a line joins them, kept beside the positions, not in the text. */
-    spawn(from: string, text: string, at: Point) {
+    spawn(from: string, text: string, at: Point, how?: How) {
       const parent = doc.tasks.find((x) => x.id === from);
       if (!parent) return;
       links.push([key(parent.text), key(text)]);
-      follow(key(parent.text), key(text));
+      follow(key(parent.text), key(text), how);
       actions.add(text, at);
     },
     /** A task made under another on the sticky: right below it (after its children), linked parent → child. */
     menu: (id: string) => terminal.menu(id),
-    child(parent: string, text: string) {
+    /** The sticky's name: its file's heading, which is also what the menu-bar list shows. */
+    retitle(title: string) {
+      doc.title = title;
+      sticky.setTitle(title);
+      store.save(doc);
+    },
+    child(parent: string, text: string, how?: How) {
       const p = doc.tasks.find((x) => x.id === parent);
       if (!p) return;
       const pk = key(p.text);
@@ -167,7 +224,7 @@ async function start() {
       while (at < doc.tasks.length && links.some(([a, b]) => a === pk && b === key(doc.tasks[at].text))) at++;
       doc.tasks.splice(at, 0, { id: newId(), text, done: false });
       links.push([pk, key(text)]);
-      follow(pk, key(text));
+      follow(pk, key(text), how);
       store.saveGraph(layout, links, sessions);
       commit();
     },
@@ -183,7 +240,11 @@ async function start() {
       const b = doc.tasks.find((x) => x.id === to);
       if (!a || !b) return;
       const [ka, kb] = [key(a.text), key(b.text)];
-      if (!links.some(([x, y]) => (x === ka && y === kb) || (x === kb && y === ka))) links.push([ka, kb]);
+      if (links.some(([x, y]) => (x === ka && y === kb) || (x === kb && y === ka))) return;
+      links.push([ka, kb]);
+      // The task linked into is told where the other's session is, to remember for later.
+      const [sa, sb] = [sessions[ka], sessions[kb]];
+      if (sa && sb && "id" in sa && "id" in sb && sa.id !== sb.id) window.v2?.hint?.({ to: sb.id, from: sa.id, about: a.text });
       store.saveGraph(layout, links, sessions);
       commit();
     },
@@ -228,12 +289,23 @@ async function start() {
   if (import.meta.env.DEV) (window as unknown as { __cy: unknown }).__cy = graph.cy;
   const sticky = new Sticky(root, actions);
   sticky.setTitle(doc.title);
+  window.v2?.folder?.().then((dir) => sticky.setFolder(dir));
+  sticky.folder.addEventListener("click", async () => {
+    const dir = await window.v2?.pickFolder?.();
+    if (dir !== undefined) sticky.setFolder(dir);
+  });
   store.onContext((id, tokens) => {
     context.set(id, tokens);
     recolor();
   });
   measure();
   sticky.render(doc, edges(doc.tasks, links), dotRing);
+  window.v2?.onSettings?.((s) => {
+    nodeColor = s.node;
+    paint(s);
+    graph.restyle();
+    repaint();
+  });
 
   // In sticky mode the window is the card: it follows the card's height.
   new ResizeObserver(() => {
@@ -249,13 +321,13 @@ async function start() {
     if (to === "graph") {
       mode = "graph";
       root.classList.add("wide");
-      sticky.flip.textContent = "sticky";
+      sticky.setFlip("sticky");
       // The window is asked for exactly the room the graph needs; then one motion: the window
       // grows while the card fades and every task flies to its place.
       const plan = async (width: number, height: number) => {
         const p = await window.v2?.plan?.(width, height);
-        home = p?.home ?? { x: window.screenX, y: window.screenY };
-        return p?.target ?? { x: window.screenX, y: window.screenY, width: innerWidth, height: innerHeight };
+        home = p?.home ?? { ...at };
+        return p?.target ?? { ...at, width: innerWidth, height: innerHeight };
       };
       await toGraph(root, sticky, graph, doc, layout, links, ring, plan, () => window.v2?.grow?.() ?? Promise.resolve());
       remember();
@@ -264,7 +336,7 @@ async function start() {
       mode = "sticky";
       sticky.render(doc, edges(doc.tasks, links), dotRing);
       // One motion back: the tasks fly into the card while the window closes onto it.
-      sticky.flip.textContent = "graph";
+      sticky.setFlip("graph");
       const w = sticky.card.offsetWidth;
       const h = sticky.card.offsetTop + sticky.card.offsetHeight;
       await toSticky(root, sticky, graph, home, () => window.v2?.shrink?.(w, h) ?? Promise.resolve());
@@ -275,6 +347,43 @@ async function start() {
 
   sticky.flip.addEventListener("click", () => go(mode === "sticky" ? "graph" : "sticky"));
   window.v2?.onMode?.(go);
+  // Folded behind the front sticky: one cover over the whole page takes the click and brings it forward.
+  const cover = document.createElement("div");
+  cover.className = "cover";
+  // A bar behind: dragged, it moves the whole stack; clicked without moving, it comes to the front.
+  cover.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    cover.setPointerCapture(e.pointerId);
+    const x0 = e.screenX;
+    const y0 = e.screenY;
+    let dragging = false;
+    const move = (m: PointerEvent) => {
+      const dx = m.screenX - x0;
+      const dy = m.screenY - y0;
+      if (!dragging && Math.hypot(dx, dy) < 4) return;
+      dragging = true;
+      window.v2?.drag?.(dx, dy);
+    };
+    const up = () => {
+      cover.removeEventListener("pointermove", move);
+      cover.removeEventListener("pointerup", up);
+      cover.removeEventListener("pointercancel", up);
+      if (dragging) window.v2?.dragEnd?.();
+      else window.v2?.front?.();
+    };
+    cover.addEventListener("pointermove", move);
+    cover.addEventListener("pointerup", up);
+    cover.addEventListener("pointercancel", up);
+  });
+  root.append(cover);
+  // `stacked`: another sticky's bar sits behind this one's, so its top corners round over it.
+  const behind = (on: boolean, stacked: boolean) => {
+    if (on) (document.activeElement as HTMLElement | null)?.blur();
+    root.classList.toggle("behind", on);
+    root.classList.toggle("stacked", stacked);
+  };
+  window.v2?.onBehind?.(behind);
+  window.v2?.isBehind?.().then(([on, stacked]) => behind(on, stacked));
   document.addEventListener("keydown", (e) => {
     const t = e.target as HTMLElement;
     if (e.key !== "Tab" || t.isContentEditable || t.tagName === "INPUT") return;
@@ -283,4 +392,5 @@ async function start() {
   });
 }
 
-start();
+if (location.hash === "#settings") settingsPage(document.getElementById("app")!);
+else start();

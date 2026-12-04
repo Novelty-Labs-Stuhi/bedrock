@@ -2,6 +2,7 @@
 // reorder them. Each
 // row's round box is drawn like a graph node at its smallest, so in the morph the box
 // simply becomes the node.
+import type { How } from "./graph";
 import type { Doc, Point, Task } from "./model";
 
 type Actions = {
@@ -9,8 +10,9 @@ type Actions = {
   add(text: string): void;
   rename(id: string, text: string): void;
   reorder(ids: string[]): void;
-  child(parent: string, text: string): void;
+  child(parent: string, text: string, how?: How): void;
   menu(id: string): void;
+  retitle(title: string): void;
 };
 
 type Edit = { commit(value: string): void; cancel(): void };
@@ -27,28 +29,49 @@ export class Sticky {
   private list: HTMLUListElement;
   private heading: HTMLElement;
   readonly flip: HTMLButtonElement;
+  readonly folder: HTMLButtonElement;
 
   constructor(
     private root: HTMLElement,
     private on: Actions,
   ) {
     this.card = el("div", "card");
-    // The window's top line, the same in both views: traffic lights, the title (read only),
-    // and one switch whose word says where it goes.
+    // The window's top line, the same in both views: traffic lights, the title (only shown,
+    // never typed over), and one switch whose word says where it goes.
     const header = el("div", "header");
     this.heading = el("span", "title");
     this.heading.dataset.placeholder = "untitled";
+    // The folder its new Claude sessions start in, as Terminal shows it: click to choose another.
+    // It sits under the list, next to `+ task`.
+    this.folder = el("button", "folder");
+    this.setFolder(null);
     this.flip = el("button", "flip");
-    this.flip.textContent = "graph";
+    this.setFlip("graph");
     header.append(this.heading, this.flip);
     this.body = el("div", "body");
     this.list = el("ul", "");
     const add = el("button", "add");
     add.textContent = "+ task";
     add.addEventListener("click", () => this.draft());
-    this.body.append(this.list, add);
+    const foot = el("div", "foot");
+    foot.append(add, this.folder);
+    this.body.append(this.list, foot);
     this.card.append(this.body);
     root.append(header, this.card);
+  }
+
+  setFolder(dir: string | null): void {
+    const name = el("span", "name");
+    name.textContent = dir ? dir.split("/").filter(Boolean).pop() || "/" : "folder";
+    this.folder.classList.toggle("unset", !dir);
+    this.folder.title = dir || "Choose the folder its Claude sessions start in";
+    this.folder.replaceChildren(folderIcon(), name);
+  }
+
+  /** The switch shows where it goes: the Bedrock graph, or back to the list. */
+  setFlip(to: "graph" | "sticky"): void {
+    this.flip.title = to === "graph" ? "Graph" : "List";
+    this.flip.innerHTML = to === "graph" ? GRAPH_ICON : LIST_ICON;
   }
 
   setTitle(title: string): void {
@@ -110,8 +133,19 @@ export class Sticky {
     return li;
   }
 
+  /** From the menu: the row's name, ready to type over. */
+  rename(id: string): void {
+    this.list.querySelector<HTMLElement>(`li[data-id="${id}"] .text`)?.click();
+  }
+
+  /** From the menu: a new row under this task, on its session or a fork of it. */
+  under(id: string, how: How): void {
+    const li = this.list.querySelector<HTMLElement>(`li[data-id="${id}"]`);
+    if (li) this.draftUnder(li, id, how);
+  }
+
   /** A new row right under a task (after any children it already has), linked to it. */
-  private draftUnder(parent: HTMLElement, id: string): void {
+  private draftUnder(parent: HTMLElement, id: string, how?: How): void {
     let after = parent;
     while (after.nextElementSibling && this.joins(after.nextElementSibling as HTMLElement)) after = after.nextElementSibling as HTMLElement;
     const li = row(false);
@@ -120,7 +154,7 @@ export class Sticky {
     this.edit(li.querySelector<HTMLElement>(".text")!, {
       commit: (value) => {
         li.remove();
-        if (value) this.on.child(id, value);
+        if (value) this.on.child(id, value, how);
       },
       cancel: () => li.remove(),
     });
@@ -234,3 +268,24 @@ function row(done: boolean): HTMLLIElement {
   li.append(el("span", "dot"), line);
   return li;
 }
+
+function folderIcon(): SVGSVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 16 13");
+  svg.innerHTML =
+    '<path d="M1 2.2C1 1.5 1.5 1 2.2 1h3.6c.4 0 .7.2.9.5l.7 1h6.4c.7 0 1.2.5 1.2 1.2v7.1c0 .7-.5 1.2-1.2 1.2H2.2C1.5 12 1 11.5 1 10.8z" fill="#7cc4f0"/>' +
+    '<path d="M1 4.2c0-.6.5-1 1-1h12c.6 0 1 .4 1 1v6.6c0 .7-.5 1.2-1.2 1.2H2.2C1.5 12 1 11.5 1 10.8z" fill="#a5d8f7"/>';
+  return svg;
+}
+
+// The app's mark without its tile: the graph, in the switch's colour.
+const GRAPH_ICON =
+  `<svg viewBox="250 250 524 524" aria-hidden="true"><path d="M298 298L472 442L726 372M472 442L298 610M472 442L683 646L458 726" stroke="currentColor" stroke-width="34" fill="none"/>` +
+  `<g fill="currentColor"><circle cx="298" cy="298" r="48"/><circle cx="472" cy="442" r="90"/><circle cx="726" cy="372" r="48"/>` +
+  `<circle cx="298" cy="610" r="48"/><circle cx="683" cy="646" r="90"/><circle cx="458" cy="726" r="48"/></g></svg>`;
+
+// A to-do list: round boxes like the sticky's rows, each with its line.
+const LIST_ICON =
+  `<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">` +
+  `<circle cx="3" cy="3.5" r="1.6"/><circle cx="3" cy="8" r="1.6"/><circle cx="3" cy="12.5" r="1.6"/>` +
+  `<path d="M7 3.5h7.5M7 8h7.5M7 12.5h7.5"/></svg>`;

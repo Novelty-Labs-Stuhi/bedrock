@@ -1,4 +1,5 @@
 // Electron writes ~/Documents/bedrock-v2/sticky.md; a plain browser falls back to localStorage.
+import type { Settings } from "./settings";
 import { SEED, SEED_LINKS, key, parse, serialize, type Doc, type Layout, type Links, type Sessions } from "./model";
 
 type Bridge = {
@@ -6,10 +7,22 @@ type Bridge = {
   saveText(text: string): Promise<void>;
   saveLayout(text: string): Promise<void>;
   open?(how: Open): Promise<void>;
-  menu?(opts: { has: boolean; done: boolean; current?: string }): Promise<Choice | null>;
+  hint?(how: { to: string; from: string; about: string }): Promise<"typed" | "sent" | null>;
+  menu?(opts: { has: boolean; done: boolean; current?: string; plug?: boolean }): Promise<Choice | null>;
+  settings?(): Promise<Settings>;
+  setSettings?(s: Settings): Promise<void>;
+  onSettings?(fn: (s: Settings) => void): void;
+  folder?(): Promise<string | null>;
+  pickFolder?(): Promise<string | null>;
   contexts?(ids: string[]): Promise<Record<string, number | null>>;
   onContext?(fn: (id: string, tokens: number | null) => void): void;
   onMode?(fn: (mode: "sticky" | "graph") => void): void;
+  front?(): Promise<void>;
+  onOrigin?(fn: (at: { x: number; y: number }) => void): void;
+  drag?(dx: number, dy: number): void;
+  dragEnd?(): void;
+  isBehind?(): Promise<[boolean, boolean]>;
+  onBehind?(fn: (behind: boolean, stacked: boolean) => void): void;
   fit?(w: number, h: number): Promise<void>;
   plan?(w: number, h: number): Promise<{ target: { x: number; y: number; width: number; height: number }; home: { x: number; y: number } }>;
   grow?(): Promise<void>;
@@ -22,9 +35,9 @@ declare global {
   }
 }
 
-/** How to open a task's terminal: resume `id`, fork `fork` into `id`, or start `id` on `prompt`. */
-export type Open = { id: string; fork?: string; prompt?: string; near?: string };
-export type Choice = { action: "open" | "new" | "fork" | "plug" | "unplug" | "toggle"; id?: string };
+/** How to open a task's terminal: resume `id`, fork `fork` into `id`, or start `id` empty. */
+export type Open = { id: string; fork?: string; near?: string };
+export type Choice = { action: "task" | "fork" | "toggle" | "detach" | "rename" | "delete" } | { action: "plug"; id: string };
 
 export type Store = {
   load(): Promise<{ doc: Doc; layout: Layout; links: Links; sessions: Sessions }>;
@@ -34,7 +47,7 @@ export type Store = {
   contexts(ids: string[]): Promise<Record<string, number | null>>;
   onContext(fn: (id: string, tokens: number | null) => void): void;
   open(how: Open): void;
-  menu(opts: { has: boolean; done: boolean; current?: string }): Promise<Choice | null>;
+  menu(opts: { has: boolean; done: boolean; current?: string; plug?: boolean }): Promise<Choice | null>;
 };
 
 /** graph.json is `{ positions, links, sessions }`; older ones were the positions alone. */

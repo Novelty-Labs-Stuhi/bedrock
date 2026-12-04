@@ -15,10 +15,17 @@ const ease = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2
 export type Bounds = { x: number; y: number; width: number; height: number };
 type View = { zoom: number; pan: Point };
 
+/**
+ * Where this page's top-left corner is on screen. The page is one view in a window that holds
+ * the whole stack, so the window's position (window.screenX) isn't it: the main process says.
+ */
+export const at: Point = { x: window.screenX, y: window.screenY };
+window.v2?.onOrigin?.((p) => Object.assign(at, p));
+
 /** Where the graph area's top-left corner is on screen right now (it sits under the top line). */
 const origin = (cy: Core): Point => {
   const r = cy.container()!.getBoundingClientRect();
-  return { x: window.screenX + r.left, y: window.screenY + r.top };
+  return { x: at.x + r.left, y: at.y + r.top };
 };
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
