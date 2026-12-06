@@ -215,7 +215,6 @@ async function start() {
     /** The sticky's name: its file's heading, which is also what the menu-bar list shows. */
     retitle(title: string) {
       doc.title = title;
-      sticky.setTitle(title);
       store.save(doc);
     },
     child(parent: string, text: string, how?: How) {
@@ -290,7 +289,6 @@ async function start() {
   });
   if (import.meta.env.DEV) (window as unknown as { __cy: unknown }).__cy = graph.cy;
   const sticky = new Sticky(root, actions);
-  sticky.setTitle(doc.title);
   window.v2?.folder?.().then((dir) => sticky.setFolder(dir));
   sticky.folder.addEventListener("click", async () => {
     const dir = await window.v2?.pickFolder?.();

@@ -35,7 +35,6 @@ export class Sticky {
   readonly card: HTMLElement;
   private body: HTMLElement;
   private list: HTMLUListElement;
-  private heading: HTMLElement;
   private strip: HTMLElement;
   private flip: HTMLButtonElement;
   readonly folder: HTMLButtonElement;
@@ -45,18 +44,19 @@ export class Sticky {
     private on: Actions,
   ) {
     this.card = el("div", "card");
-    // The window's title bar, the same in both views: traffic lights and the title (only
-    // shown, never typed over).
+    // The window's top bar, the same in both views: one red button at its left, which closes
+    // this sticky; the rest is what the window is dragged by. No name: the tab says it.
     const header = el("div", "header");
-    this.heading = el("span", "title");
-    this.heading.dataset.placeholder = "untitled";
-    header.append(this.heading);
+    const close = el("button", "shut");
+    close.title = "Close";
+    close.addEventListener("click", () => window.v2?.close?.());
+    header.append(close);
     // The switch: one square in the window's bottom right corner, on the card's foot in the
     // list and in the graph's corner, drawn as where it goes.
     this.flip = el("button", "flip");
     this.flip.addEventListener("click", () => this.on.flip());
     this.setMode("sticky");
-    // Under the title bar, the open stickies as tabs.
+    // Under the top bar, the open stickies as tabs.
     this.strip = el("div", "tabs");
     // The folder its new Claude sessions start in, as Terminal shows it: click to choose another.
     // It sits under the list, next to `task`.
@@ -112,10 +112,6 @@ export class Sticky {
     fresh.title = "New sticky";
     fresh.addEventListener("click", () => window.v2?.create?.());
     this.strip.replaceChildren(...tabs, fresh);
-  }
-
-  setTitle(title: string): void {
-    this.heading.textContent = title;
   }
 
   /** `joined`: pairs of task ids with a line between them (used to find a task's children). */

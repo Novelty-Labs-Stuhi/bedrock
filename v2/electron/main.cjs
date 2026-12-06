@@ -490,7 +490,8 @@ ipcMain.handle("v2-show", async (_e, ws) => {
   toFront(ws);
   front()?.view.webContents.focus();
 });
-ipcMain.handle("v2-close", (_e, ws) => closeSticky(ws));
+// A tab's ×, or (with no name) the red button of the sticky that asks.
+ipcMain.handle("v2-close", (e, ws) => closeSticky(ws ?? wsOf(e)));
 ipcMain.handle("v2-create", async () => {
   await foldFront();
   await create();
@@ -600,6 +601,8 @@ const remember = () => write(OPEN, JSON.stringify({ stack, anchor, tabs: [...ope
 function show(ws) {
   if (open.has(ws)) toFront(ws);
   else createView(ws);
+  // Folded away by the yellow light: the menu-bar list brings it back.
+  if (shell?.isMinimized()) shell.restore();
   shell?.show();
   front()?.view.webContents.focus();
   app.focus({ steal: true });
@@ -690,10 +693,9 @@ function createShell() {
     width: 300,
     height: 340,
     ...anchor,
-    titleBarStyle: "hiddenInset",
-    // Square corners, as far as macOS lets a window with its lights have them.
+    // Square corners: macOS only gives them to a window without its own frame. The page's red button closes its sticky (v2-close).
+    frame: false,
     roundedCorners: false,
-    trafficLightPosition: { x: 12, y: 9 },
     // The chrome's grey: what shows in window area no view has painted yet.
     backgroundColor: "#ececec",
     resizable: false,

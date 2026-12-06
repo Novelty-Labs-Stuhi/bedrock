@@ -21,7 +21,7 @@ type Bridge = {
   tabs?(): Promise<[Tab[], string | undefined]>;
   onTabs?(fn: (list: Tab[], me: string) => void): void;
   show?(ws: string): Promise<void>;
-  close?(ws: string): Promise<void>;
+  close?(ws?: string): Promise<void>;
   create?(): Promise<void>;
   fit?(w: number, h: number): Promise<void>;
   plan?(w: number, h: number): Promise<{ target: { x: number; y: number; width: number; height: number }; home: { x: number; y: number } }>;

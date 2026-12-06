@@ -15,7 +15,7 @@
   --tab: #b9c7d3;
   --strip: #dedede;
   --accent: #3b7dd8;
-  /* The title bar and the tab strip: everything else sits under them. */
+  /* The top bar and the tab strip: everything else sits under them. */
   --top: 56px;
   font: 13px/1.4 system-ui, -apple-system, "Helvetica Neue", sans-serif;
 }
@@ -40,33 +40,23 @@ html:has(.app.wide), html:has(.app.wide) body { background: var(--bg); }
 /* Above the card while the boxes fly, so they land on top of its rows. */
 .app.graph #graph { visibility: visible; z-index: 4; }
 
-/* The title bar: the traffic lights at its left, the sticky's name in the middle; drag it to move the window. */
-.header {
+/* The top bar: one red button at its left closes the sticky; drag the bar to move the window. */
+.header { position: absolute; z-index: 6; top: 0; left: 0; right: 0; height: 30px; background: var(--chrome); -webkit-app-region: drag; }
+.shut {
+  all: unset;
   position: absolute;
-  z-index: 6;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 76px;
-  background: var(--chrome);
-  -webkit-app-region: drag;
+  left: 10px;
+  top: 9px;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ff5f57;
+  border: 0.5px solid rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
 }
-.title {
-  display: block;
-  min-width: 0;
-  font-weight: 600;
-  font-size: 12px;
-  letter-spacing: 0.01em;
-  color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.title:empty::before { content: attr(data-placeholder); color: var(--muted); font-weight: 400; }
+.shut:active { filter: brightness(0.85); }
 
 /* The switch between list and graph: one square in the window's bottom right corner — on the
    card's foot in the list, in the graph's corner in the graph. */
@@ -82,15 +72,16 @@ html:has(.app.wide), html:has(.app.wide) body { background: var(--bg); }
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--ink-2);
-  background: var(--card);
-  border: 1px solid var(--edge);
+  /* The colour of a finished task's box. */
+  color: #fff;
+  background: var(--node);
+  border: 1px solid rgba(0, 0, 0, 0.18);
   border-radius: 3px;
   cursor: pointer;
 }
 .flip svg { width: 18px; height: 18px; }
-.flip:hover { color: var(--ink); background: #f4f4f4; }
-.flip:active { background: var(--press); }
+.flip:hover { filter: brightness(1.08); }
+.flip:active { filter: brightness(0.88); }
 
 /* The open stickies, as tabs: the one in front is paper-white under a blue edge, the rest blue-grey. */
 .tabs {
@@ -120,6 +111,7 @@ html:has(.app.wide), html:has(.app.wide) body { background: var(--bg); }
   border-right: 1px solid var(--edge);
   border-bottom: 1px solid var(--edge);
   cursor: pointer;
+  -webkit-app-region: no-drag;
 }
 .tab:hover { color: var(--ink); }
 .tab.on { color: var(--ink); background: var(--card); border-top-color: var(--accent); border-bottom-color: transparent; cursor: default; }
@@ -138,7 +130,7 @@ html:has(.app.wide), html:has(.app.wide) body { background: var(--bg); }
   cursor: pointer;
 }
 .tab .close:hover { color: var(--ink); background: rgba(0, 0, 0, 0.13); }
-.newtab { all: unset; flex: none; align-self: center; width: 24px; text-align: center; font-size: 15px; line-height: 1; color: var(--ink-2); cursor: pointer; }
+.newtab { all: unset; -webkit-app-region: no-drag; flex: none; align-self: center; width: 24px; text-align: center; font-size: 15px; line-height: 1; color: var(--ink-2); cursor: pointer; }
 .newtab:hover { color: var(--ink); }
 
 /* In sticky mode the card IS the window under its chrome: no margin, no shadow — macOS draws the frame. */
