@@ -210,6 +210,8 @@ async function start() {
     },
     /** A task made under another on the sticky: right below it (after its children), linked parent → child. */
     menu: (id: string) => terminal.menu(id),
+    /** The switch in the corner: to the other view. */
+    flip: () => void go(mode === "sticky" ? "graph" : "sticky"),
     /** The sticky's name: its file's heading, which is also what the menu-bar list shows. */
     retitle(title: string) {
       doc.title = title;
@@ -321,7 +323,7 @@ async function start() {
     if (to === "graph") {
       mode = "graph";
       root.classList.add("wide");
-      sticky.setFlip("sticky");
+      sticky.setMode("graph");
       // The window is asked for exactly the room the graph needs; then one motion: the window
       // grows while the card fades and every task flies to its place.
       const plan = async (width: number, height: number) => {
@@ -336,7 +338,7 @@ async function start() {
       mode = "sticky";
       sticky.render(doc, edges(doc.tasks, links), dotRing);
       // One motion back: the tasks fly into the card while the window closes onto it.
-      sticky.setFlip("graph");
+      sticky.setMode("sticky");
       const w = sticky.card.offsetWidth;
       const h = sticky.card.offsetTop + sticky.card.offsetHeight;
       await toSticky(root, sticky, graph, home, () => window.v2?.shrink?.(w, h) ?? Promise.resolve());
@@ -345,45 +347,11 @@ async function start() {
     busy = false;
   };
 
-  sticky.flip.addEventListener("click", () => go(mode === "sticky" ? "graph" : "sticky"));
   window.v2?.onMode?.(go);
-  // Folded behind the front sticky: one cover over the whole page takes the click and brings it forward.
-  const cover = document.createElement("div");
-  cover.className = "cover";
-  // A bar behind: dragged, it moves the whole stack; clicked without moving, it comes to the front.
-  cover.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    cover.setPointerCapture(e.pointerId);
-    const x0 = e.screenX;
-    const y0 = e.screenY;
-    let dragging = false;
-    const move = (m: PointerEvent) => {
-      const dx = m.screenX - x0;
-      const dy = m.screenY - y0;
-      if (!dragging && Math.hypot(dx, dy) < 4) return;
-      dragging = true;
-      window.v2?.drag?.(dx, dy);
-    };
-    const up = () => {
-      cover.removeEventListener("pointermove", move);
-      cover.removeEventListener("pointerup", up);
-      cover.removeEventListener("pointercancel", up);
-      if (dragging) window.v2?.dragEnd?.();
-      else window.v2?.front?.();
-    };
-    cover.addEventListener("pointermove", move);
-    cover.addEventListener("pointerup", up);
-    cover.addEventListener("pointercancel", up);
-  });
-  root.append(cover);
-  // `stacked`: another sticky's bar sits behind this one's, so its top corners round over it.
-  const behind = (on: boolean, stacked: boolean) => {
-    if (on) (document.activeElement as HTMLElement | null)?.blur();
-    root.classList.toggle("behind", on);
-    root.classList.toggle("stacked", stacked);
-  };
-  window.v2?.onBehind?.(behind);
-  window.v2?.isBehind?.().then(([on, stacked]) => behind(on, stacked));
+  // The tab strip: every open sticky, as the main process lists them; alone in a browser, just this one.
+  sticky.setTabs([{ ws: "", title: doc.title || "sticky" }], "");
+  window.v2?.onTabs?.((list, me) => sticky.setTabs(list, me));
+  window.v2?.tabs?.().then(([list, me]) => sticky.setTabs(list, me));
   document.addEventListener("keydown", (e) => {
     const t = e.target as HTMLElement;
     if (e.key !== "Tab" || t.isContentEditable || t.tagName === "INPUT") return;

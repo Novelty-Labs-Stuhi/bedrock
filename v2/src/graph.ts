@@ -1,31 +1,54 @@
-// The graph: the sticky's tasks as nodes, and lines between the linked ones. A click on a
-// node opens its Claude session in a terminal; right-click opens a wheel of slices round it
-// (New task, Fork, done, …) — the first two draw a line out of the node to wherever the next click puts the new task. ⇧-click a node to draw a line out of it: click empty space and a new task
-// grows there, already linked; click another node and the two are joined; the same node or
-// Esc lets go. A click on empty space with nothing in hand writes a new task right there. Every node is
-// grey; hovering one shows how full its session's context is.
+// The graph: the sticky's tasks as nodes, and lines between the linked ones. A node is a box
+// with its task's name written in it. A click on a node opens its Claude session in a
+// terminal; right-click opens a wheel of slices round it (New task, Fork, done, …) — the
+// first two draw a line out of the node to wherever the next click puts the new task.
+// ⇧-click a node to draw a line out of it: click empty space and a new task grows there,
+// already linked; click another node and the two are joined; the same node or Esc lets go. A
+// click on empty space with nothing in hand writes a new task right there. Hovering a node
+// shows how full its session's context is.
 import cytoscape, { type Core, type NodeSingular, type Position } from "cytoscape";
 import cola from "cytoscape-cola";
 import { NO_SESSION, key, type Doc, type Point, type Task } from "./model";
+import { inkOn } from "./settings";
 import { GAP, ringFor, wheel, type Slice } from "./wheel";
 
 cytoscape.use(cola);
 
-/** A node at rest, as the cose-bilkent demo draws them: 30, 70 or 110 across. Here the size
-    says how connected a task is rather than being drawn at random. */
-export const SIZE = 30;
-const SIZES = [30, 70, 110];
-export const sizeFor = (degree: number): number => SIZES[degree >= 4 ? 2 : degree >= 2 ? 1 : 0];
-const fontFor = (size: number): number => Math.max(NAME_FONT, Math.round(size / 3));
 /** A node folded down to the sticky's checkbox, which is where the morph starts and ends. */
-export const DOT = 16;
+export const DOT = 14;
 const FADE = 0.3;
-/** Bedrock's names: 4px off the node's right rim, 10px at the smallest. */
-const NAME_FONT = 10;
-const NAME_MARGIN = 4;
+/** A name in its box: 11px on 14px lines, broken at 120px, with this much room round it. */
+const LABEL = 11;
+const LINE = 14;
+const WRAP = 120;
+const PAD = { x: 8, y: 5 };
+/** The empty box a new task is named in. */
+const DRAFT = { w: 104, h: LINE + PAD.y * 2 };
 const FONT = 'system-ui, -apple-system, "Helvetica Neue", sans-serif';
 
-/** A task's colour (its session's), and a word for the hover name (the context, e.g. "392k"). */
+let pen: CanvasRenderingContext2D | null = null;
+const widthOf = (text: string): number => {
+  pen ??= document.createElement("canvas").getContext("2d")!;
+  pen.font = `${LABEL}px ${FONT}`;
+  return pen.measureText(text).width;
+};
+
+/** A name broken into lines, and the box that holds them. */
+export function boxFor(text: string): { label: string; w: number; h: number } {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/)) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && widthOf(next) > WRAP) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  lines.push(line);
+  return { label: lines.join("\n"), w: Math.max(DOT * 2, Math.ceil(Math.max(...lines.map(widthOf))) + PAD.x * 2), h: lines.length * LINE + PAD.y * 2 };
+}
+
+/** A task's colour (its session's), and a word shown on hover (the context, e.g. "392k"). */
 export type Ring = { color: string; note?: string };
 /** A task drawn out of another from the menu: on the same session, or a fork of it. */
 export type How = "same" | "fork";
@@ -43,14 +66,13 @@ const css = (name: string): string =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 function style(): cytoscape.StylesheetJson {
-  const node = {
-    width: SIZE,
-    height: SIZE,
-    // A ring: still to do. Done fills it in.
-    "background-color": css("--bg"),
-    "border-width": 3,
+  const box = {
+    shape: "round-rectangle",
+    "corner-radius": 2,
+    // A white box with a thin rim: still to do. Done fills it in.
+    "background-color": css("--card"),
+    "border-width": 1,
     "border-color": css("--node") || NO_SESSION,
-    // No names on the graph: a node is its task, and the sticky holds the words.
     "overlay-opacity": 0,
   };
   return [
@@ -59,43 +81,34 @@ function style(): cytoscape.StylesheetJson {
     {
       selector: "node.task",
       style: {
-        ...node,
-        width: "data(size)",
-        height: "data(size)",
-        // The name is there only while the pointer is on the node, as Bedrock draws it.
-        label: "data(name)",
-        color: css("--on-bg") || css("--ink"),
+        ...box,
+        width: "data(w)",
+        height: "data(h)",
+        // The name, already broken into lines that fit the box.
+        label: "data(label)",
+        color: "data(ink)",
         "font-family": FONT,
-        "font-size": "data(font)",
+        "font-size": LABEL,
+        "line-height": LINE / LABEL,
         "text-valign": "center",
-        "text-halign": "right",
-        "text-margin-x": NAME_MARGIN,
+        "text-halign": "center",
         "text-wrap": "wrap",
-        "text-justification": "left",
-        "text-max-width": "data(wrap)",
-        "text-opacity": 0,
-        // Backed by the ground, so a line running under the words stops at them.
-        "text-background-color": css("--bg"),
-        "text-background-opacity": 0,
-        "text-background-padding": "2px",
-        "text-background-shape": "roundrectangle",
+        "text-max-width": "1000px",
         "border-color": "data(color)",
-        "transition-property": "width, height, opacity",
+        "transition-property": "width, height, opacity, text-opacity",
         "transition-duration": FADE,
       },
     },
-    { selector: "node.task.hover", style: { "text-opacity": 1, "text-background-opacity": 0.85, "z-index": 10 } },
-    {
-      selector: "node.task.done",
-      style: { "background-color": "data(color)" },
-    },
-    { selector: "node.task.folded", style: { width: DOT, height: DOT, "text-opacity": 0, "border-width": 2 } },
+    { selector: "node.task.hover", style: { "border-width": 2, "z-index": 10 } },
+    { selector: "node.task.done", style: { "background-color": "data(color)" } },
+    { selector: "node.task.editing", style: { "text-opacity": 0 } },
+    { selector: "node.task.folded", style: { width: DOT, height: DOT, "text-opacity": 0, "border-width": 1 } },
     { selector: "node.task.fresh", style: { opacity: 0.45, "text-opacity": 0 } },
-    { selector: "node.draft", style: { ...node, label: "", opacity: 0.45 } },
+    { selector: "node.draft", style: { ...box, width: DRAFT.w, height: DRAFT.h, "border-style": "dashed", label: "", opacity: 0.6 } },
     {
       selector: "edge",
       style: {
-        width: 3,
+        width: 1.5,
         // A line carries its parent's colour: the session the follow-up came out of.
         "line-color": "data(color)",
         "curve-style": "straight",
@@ -106,13 +119,15 @@ function style(): cytoscape.StylesheetJson {
     // The line in hand: its loose end is an invisible point that follows the pointer.
     { selector: "node.aim", style: { width: 1, height: 1, opacity: 0, events: "no" } },
     { selector: "edge.aim", style: { opacity: 0.6, events: "no" } },
-    { selector: "node.task.source", style: { "underlay-color": css("--on-bg") || css("--ink"), "underlay-opacity": 0.18, "underlay-padding": 9, "underlay-shape": "ellipse" } },
+    { selector: "node.task.source", style: { "underlay-color": css("--on-bg") || css("--ink"), "underlay-opacity": 0.18, "underlay-padding": 5, "underlay-shape": "round-rectangle" } },
   ] as unknown as cytoscape.StylesheetJson;
 }
 
 export class Graph {
   readonly cy: Core;
   private input: HTMLInputElement | null = null;
+  /** The small yellow note under a hovered node. */
+  private tip: HTMLElement | null = null;
   /** When a name field last closed: pressing the canvas blurs it a moment before the tap lands. */
   private closedAt = 0;
   /** The node a line is being drawn out of. */
@@ -166,8 +181,15 @@ export class Graph {
       if (e.target === this.cy) this.drop();
     });
     this.cy.on("dragfree", "node", () => this.on.moved());
-    this.cy.on("mouseover", "node.task", (e) => e.target.addClass("hover"));
-    this.cy.on("mouseout", "node.task", (e) => e.target.removeClass("hover"));
+    this.cy.on("mouseover", "node.task", (e) => {
+      e.target.addClass("hover");
+      this.note(e.target as NodeSingular);
+    });
+    this.cy.on("mouseout", "node.task", (e) => {
+      e.target.removeClass("hover");
+      this.note(null);
+    });
+    this.cy.on("viewport tapstart", () => this.note(null));
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") this.drop();
     });
@@ -194,7 +216,8 @@ export class Graph {
           if (!folded) fresh.push(n);
         }
         const r = ring(t);
-        n.data({ name: r.note ? `${t.text} · ${r.note}` : t.text, key: key(t.text), color: r.color });
+        const ink = t.done ? inkOn(r.color) : css("--ink");
+        n.data({ ...boxFor(t.text), note: r.note ?? "", key: key(t.text), color: r.color, ink });
         n.toggleClass("done", t.done);
       }
       this.cy.nodes(".task").filter((n) => !ids.has(n.id())).remove();
@@ -203,12 +226,6 @@ export class Graph {
         const parent = doc.tasks.find((t) => t.id === source);
         this.cy.add({ group: "edges", data: { id: `${source}>${target}`, source, target, color: parent ? ring(parent).color : css("--node") || NO_SESSION } });
       }
-      this.cy.nodes(".task").forEach((n) => {
-        const size = sizeFor(n.connectedEdges(":not(.draft)").length);
-        // The name grows with its circle: a third of its width, never under Bedrock's 10px.
-        const font = fontFor(size);
-        n.data({ size, font, wrap: `${font * 8}px` });
-      });
     });
     // Made on the graph: it starts as faint as the draft it replaces, then fades up.
     if (fresh.length) requestAnimationFrame(() => fresh.forEach((n) => n.removeClass("fresh")));
@@ -227,7 +244,7 @@ export class Graph {
       .map((n) => ({ ...(n as NodeSingular).position() }));
   }
 
-  /** If a node landed on another (labels included), it glides to the nearest free spot. */
+  /** If a node landed on another, it glides to the nearest free spot. */
   async nudge(id: string): Promise<void> {
     const n = this.cy.getElementById(id);
     if (n.empty()) return;
@@ -269,21 +286,14 @@ export class Graph {
     this.cy.add({ group: "edges", data: { id: "aim-edge", source: from.id(), target: "aim", color: from.data("color") }, classes: "aim" });
   }
 
-  /** From the menu: the task's name in a box beside its node; Enter keeps it, Escape drops it. */
+  /** From the menu: the task's name in a field over its box; Enter keeps it, Escape drops it. */
   rename(id: string, was: string, done: (text: string) => void): void {
     const n = this.cy.getElementById(id);
     if (n.empty()) return;
     this.input?.blur();
-    const input = document.createElement("input");
-    input.className = "prompt";
+    const input = this.field(n as NodeSingular);
     input.value = was;
-    const r = n.renderedPosition();
-    const z = this.cy.zoom();
-    input.style.left = `${this.container.offsetLeft + r.x + (n.width() / 2 + NAME_MARGIN) * z}px`;
-    input.style.top = `${this.container.offsetTop + r.y}px`;
-    input.style.fontSize = `${NAME_FONT * z}px`;
-    this.container.parentElement!.append(input);
-    this.input = input;
+    n.addClass("editing");
     let cancelled = false;
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.isComposing) input.blur();
@@ -296,6 +306,7 @@ export class Graph {
       input.remove();
       if (this.input === input) this.input = null;
       this.closedAt = performance.now();
+      n.removeClass("editing");
       const text = input.value.trim();
       if (!cancelled && text !== was) done(text);
     });
@@ -314,7 +325,8 @@ export class Graph {
     if (n.empty()) return null;
     this.input?.blur();
     n.removeClass("hover");
-    const radius = ((n.data("size") as number) ?? SIZE) / 2 * this.cy.zoom();
+    // Round a box, the ring clears its corners.
+    const radius = (Math.hypot(n.data("w") as number, n.data("h") as number) / 2) * this.cy.zoom();
     const reach = radius + GAP + ringFor(radius) + 6;
     const r = n.renderedPosition();
     // Into the window if there is room for it; centred on the axis where there is not.
@@ -327,6 +339,37 @@ export class Graph {
     return pick;
   }
 
+  /** A text field laid over a node's box, at the graph's zoom: where a name is typed. */
+  private field(n: NodeSingular): HTMLInputElement {
+    const input = document.createElement("input");
+    input.className = "prompt";
+    const r = n.renderedPosition();
+    const z = this.cy.zoom();
+    input.style.left = `${this.container.offsetLeft + r.x}px`;
+    input.style.top = `${this.container.offsetTop + r.y}px`;
+    input.style.width = `${Math.max(n.width(), DRAFT.w) * z}px`;
+    input.style.height = `${DRAFT.h * z}px`;
+    input.style.fontSize = `${LABEL * z}px`;
+    this.container.parentElement!.append(input);
+    this.input = input;
+    return input;
+  }
+
+  /** The note under this node (how full its session's context is), or none. */
+  private note(n: NodeSingular | null): void {
+    const text = (n?.data("note") as string | undefined) ?? "";
+    if (!n || !text || this.input) {
+      this.tip?.remove();
+      this.tip = null;
+      return;
+    }
+    this.tip ??= this.container.parentElement!.appendChild(Object.assign(document.createElement("div"), { className: "tip" }));
+    this.tip.textContent = text;
+    const r = n.renderedPosition();
+    this.tip.style.left = `${this.container.offsetLeft + r.x}px`;
+    this.tip.style.top = `${this.container.offsetTop + r.y + (n.renderedHeight() / 2) + 5}px`;
+  }
+
   /** Lets go of the line in hand, if any. */
   private drop(): void {
     if (!this.source) return;
@@ -337,8 +380,8 @@ export class Graph {
   }
 
   /**
-   * A faint node where the new task will be, a line to its parent if it has one, and a
-   * caret under it for the name. Enter makes it real; Escape or an empty name drops it.
+   * A faint box where the new task will be, a line to its parent if it has one, and a
+   * field in it for the name. Enter makes it real; Escape or an empty name drops it.
    */
   private prompt(at: Position, from?: NodeSingular, how?: How): void {
     this.input?.blur();
@@ -350,18 +393,8 @@ export class Graph {
     });
     if (from) this.cy.add({ group: "edges", data: { id: "draft-edge", source: from.id(), target: "draft", color: from.data("color") }, classes: "draft" });
 
-    const input = document.createElement("input");
-    input.className = "prompt";
+    const input = this.field(draft);
     input.placeholder = "new task";
-    // Exactly where the name will be drawn: off the node's right rim, on its centre line, at
-    // the name's own size. The canvas sits under the top line, so its offset is added.
-    const r = draft.renderedPosition();
-    const z = this.cy.zoom();
-    input.style.left = `${this.container.offsetLeft + r.x + ((from ? sizeFor(1) : SIZE) / 2 + NAME_MARGIN) * z}px`;
-    input.style.top = `${this.container.offsetTop + r.y}px`;
-    input.style.fontSize = `${NAME_FONT * z}px`;
-    this.container.parentElement!.append(input);
-    this.input = input;
 
     let cancelled = false;
     input.addEventListener("keydown", (e) => {
@@ -386,8 +419,8 @@ export class Graph {
   }
 }
 
-/** Room a node needs around it. */
-const ROOM = { x: 64, y: 64 };
+/** Room a box needs around it. */
+const ROOM = { x: 150, y: 44 };
 
 /** The nearest point to `near` clear of every `taken` one — searched on a widening spiral. */
 export function spot(near: Point, taken: Point[]): Point {
@@ -406,8 +439,8 @@ export const play = (n: NodeSingular, opts: Record<string, unknown>): Promise<un
 
 function pulse(n: NodeSingular): void {
   n.stop(true);
-  const size = (n.data("size") as number) ?? SIZE;
-  play(n, { style: { width: size * 1.2, height: size * 1.2 }, duration: 110, easing: "ease-out" })
-    .then(() => play(n, { style: { width: size, height: size }, duration: 180, easing: "ease-in-out" }))
+  const [w, h] = [n.data("w") as number, n.data("h") as number];
+  play(n, { style: { width: w + 6, height: h + 6 }, duration: 110, easing: "ease-out" })
+    .then(() => play(n, { style: { width: w, height: h }, duration: 180, easing: "ease-in-out" }))
     .then(() => n.removeStyle("width height"));
 }

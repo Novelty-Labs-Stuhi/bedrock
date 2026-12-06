@@ -1,3 +1,5 @@
+/* The look: an old desktop tool's. Grey chrome, thin grey rims, square corners, buttons that
+   stay pressed in, tabs with a blue edge on the one in front. */
 :root {
   --bg: #f5f5f4;
   --node: #9a9a9e;
@@ -6,10 +8,15 @@
   --ink: #161618;
   --ink-2: #4a4a4e;
   --muted: #8a8a8f;
-  --dot: #ad1a66;
-  --line: #ad1a66;
-  --strip: #ebebe9;
-  --strip-back: #e0e0de;
+  --chrome: #ececec;
+  --edge: #b4b4b4;
+  --rule: #d6d6d6;
+  --press: #cfcfcf;
+  --tab: #b9c7d3;
+  --strip: #dedede;
+  --accent: #3b7dd8;
+  /* The title bar and the tab strip: everything else sits under them. */
+  --top: 56px;
   font: 13px/1.4 system-ui, -apple-system, "Helvetica Neue", sans-serif;
 }
 
@@ -29,49 +36,116 @@ html, body {
 /* Graph mode: the window's own background turns canvas, so the area the window opens into is never blank. */
 html:has(.app.wide), html:has(.app.wide) body { background: var(--bg); }
 
-/* Everything sits under the top line, which is the same in both views. */
-#graph { position: absolute; inset: 36px 0 0 0; visibility: hidden; }
-/* Above the card while the dots fly, so they land on top of its rows. */
+#graph { position: absolute; inset: var(--top) 0 0 0; visibility: hidden; }
+/* Above the card while the boxes fly, so they land on top of its rows. */
 .app.graph #graph { visibility: visible; z-index: 4; }
 
-.flip {
-  all: unset;
-  flex: none;
-  cursor: pointer;
-  font-size: 11px;
-  color: var(--muted);
-  transition: color 0.2s, opacity 0.22s;
-  -webkit-app-region: no-drag;
-}
-.flip:hover { color: var(--ink); }
-.header .flip { margin-left: auto; margin-right: -4px; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; }
-.flip svg { width: 16px; height: 16px; }
-.title { flex: 0 1 auto; min-width: 0; }
-.folder {
-  all: unset;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 150px;
+/* The title bar: the traffic lights at its left, the sticky's name in the middle; drag it to move the window. */
+.header {
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 30px;
   display: flex;
   align-items: center;
-  gap: 4px;
-  cursor: pointer;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--ink);
-  transition: opacity 0.22s, color 0.2s;
+  justify-content: center;
+  padding: 0 76px;
+  background: var(--chrome);
+  -webkit-app-region: drag;
 }
-.folder svg { flex: none; width: 14px; height: 12px; }
-.folder .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.folder.unset { color: var(--muted); font-weight: 400; }
-.folder.unset svg { opacity: 0.55; }
-.folder:hover { color: var(--ink); }
+.title {
+  display: block;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.title:empty::before { content: attr(data-placeholder); color: var(--muted); font-weight: 400; }
 
-/* In sticky mode the card IS the window: no margin, no shadow — macOS draws the frame. */
+/* The switch between list and graph: one square in the window's bottom right corner — on the
+   card's foot in the list, in the graph's corner in the graph. */
+.flip {
+  all: unset;
+  position: absolute;
+  z-index: 6;
+  right: 10px;
+  bottom: 8px;
+  box-sizing: border-box;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-2);
+  background: var(--card);
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  cursor: pointer;
+}
+.flip svg { width: 18px; height: 18px; }
+.flip:hover { color: var(--ink); background: #f4f4f4; }
+.flip:active { background: var(--press); }
+
+/* The open stickies, as tabs: the one in front is paper-white under a blue edge, the rest blue-grey. */
+.tabs {
+  position: absolute;
+  z-index: 6;
+  top: 30px;
+  left: 0;
+  right: 0;
+  height: 26px;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  background: var(--strip);
+  box-shadow: inset 0 1px 0 var(--edge), inset 0 -1px 0 var(--edge);
+}
+.tab {
+  flex: 0 1 auto;
+  min-width: 44px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 5px 0 10px;
+  font-size: 12px;
+  color: var(--ink-2);
+  background: var(--tab);
+  border-top: 2px solid var(--edge);
+  border-right: 1px solid var(--edge);
+  border-bottom: 1px solid var(--edge);
+  cursor: pointer;
+}
+.tab:hover { color: var(--ink); }
+.tab.on { color: var(--ink); background: var(--card); border-top-color: var(--accent); border-bottom-color: transparent; cursor: default; }
+.app.wide .tab.on { background: var(--bg); }
+.tab .name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tab .close {
+  all: unset;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  font-size: 13px;
+  line-height: 13px;
+  text-align: center;
+  color: var(--ink-2);
+  border-radius: 2px;
+  cursor: pointer;
+}
+.tab .close:hover { color: var(--ink); background: rgba(0, 0, 0, 0.13); }
+.newtab { all: unset; flex: none; align-self: center; width: 24px; text-align: center; font-size: 15px; line-height: 1; color: var(--ink-2); cursor: pointer; }
+.newtab:hover { color: var(--ink); }
+
+/* In sticky mode the card IS the window under its chrome: no margin, no shadow — macOS draws the frame. */
 .card {
   position: absolute;
   z-index: 3;
-  top: 36px;
+  top: var(--top);
   left: 0;
   width: 300px;
   max-height: 640px;
@@ -81,68 +155,53 @@ html:has(.app.wide), html:has(.app.wide) body { background: var(--bg); }
   background: var(--card);
   transition: background-color 0.22s;
 }
-/* The paper fades to show the canvas behind it as the tasks leave; the dots are already nodes. */
+/* The paper fades to show the canvas behind it as the tasks leave; the boxes are already nodes. */
 .card.bare { background: transparent; pointer-events: none; }
 .card.nodots .dot { visibility: hidden; }
 .card.bare .add, .card.bare .folder, .card.bare .text, .card.bare .more { opacity: 0; }
-
-.header {
-  position: absolute;
-  z-index: 6;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  /* The window's title bar: the traffic lights sit in the left padding; drag it to move the window. */
-  padding: 9px 16px 9px 76px;
-  background: var(--strip);
-  -webkit-app-region: drag;
-}
-.title {
-  display: block;
-  max-width: 150px;
-  min-height: 18px;
-  font-weight: 600;
-  font-size: 12px;
-  letter-spacing: 0.01em;
-  color: var(--ink);
-  outline: none;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.title:empty::before { content: attr(data-placeholder); color: var(--muted); font-weight: 400; }
-.body { padding: 7px 6px 7px 18px; overflow-y: auto; }
+.card.bare .foot { background: transparent; }
 .card.gone { visibility: hidden; }
+.body { overflow-y: auto; }
 
 ul { list-style: none; margin: 0; padding: 0; }
-/* Rows align to their first line: the circle sits on it however many lines the name wraps to. */
-li { display: flex; align-items: flex-start; gap: 9px; min-height: 28px; padding: 5px 0; }
+/* A row: a rectangle the card's whole width, a grey line under it; 28px to a one-line name,
+   and whole 28s to one that wraps. Rows align to their first line: the box sits on it
+   however many lines the name wraps to. */
+li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 28px;
+  padding: 5px 6px 4px 10px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--card);
+}
+/* In the graph the mesh's own lines stand exactly where these were. */
+.app.graph li { border-bottom-color: transparent; background: none; }
 
 .dot {
   flex: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  /* A ring: still to do; done fills it in. Its colour is the task's session: grey without
-     one, blue to red as its context fills. */
-  background: transparent;
-  border: 2px solid var(--ring, var(--node));
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  /* An empty box: still to do; done fills it in and ticks it. Its colour is the node's. */
+  background: var(--card) center / 10px 10px no-repeat;
+  border: 1px solid var(--ring, var(--node));
   cursor: pointer;
-  /* Centred on the first line (13px × 1.4 = 18.2px tall). */
-  margin-top: 1.1px;
+  /* Centred on the first line (18px tall). */
+  margin-top: 2px;
 }
-li.done .dot { background: var(--ring, var(--node)); }
+li.done .dot {
+  background-color: var(--ring, var(--node));
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.8 5.2l2.2 2.3 4.2-5' fill='none' stroke='white' stroke-width='1.6'/%3E%3C/svg%3E");
+}
 li.draft .dot { opacity: 0.5; }
 
-/* The + on the right, level with the first line like the circle: a 16px square, faint until the row is hovered. */
+/* The + on the right, level with the first line like the box: faint until the row is hovered. */
 .more {
   all: unset;
   position: absolute;
-  top: 1.1px;
+  top: 1px;
   right: 0;
   box-sizing: border-box;
   width: 16px;
@@ -159,38 +218,85 @@ li[data-id]:hover .more { opacity: 1; }
 .more:hover { color: var(--ink); }
 ul.sorting .more, li.draft .more { visibility: hidden; }
 /* A row being dragged lifts above the others and follows the pointer. */
-li.dragging { position: relative; z-index: 2; background: var(--card); cursor: grabbing; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12); border-radius: 8px; }
+li.dragging { position: relative; z-index: 2; cursor: grabbing; box-shadow: 0 0 0 1px var(--edge), 3px 3px 0 rgba(0, 0, 0, 0.14); }
 ul.sorting .text { cursor: grabbing; }
 
 /* The + stands at the right edge, in room the line always keeps for it. */
-.line { position: relative; flex: 1; min-width: 0; padding-right: 22px; }
+.line { position: relative; flex: 1; min-width: 0; padding-right: 22px; line-height: 18px; }
 .text { outline: none; cursor: default; white-space: pre-wrap; word-break: break-word; transition: opacity 0.22s; }
 /* The text cursor only while a name is being written, not on every pass over the list. */
 .text[contenteditable="plaintext-only"] { cursor: text; }
 
-.add {
-  all: unset;
+/* The card's foot, the list's own paper: `task` to add one, and the sticky's folder. Words with
+   their icons, not buttons. */
+.foot {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 46px;
+  padding: 0 52px 0 10px;
+  background: var(--card);
+  transition: background-color 0.22s;
+}
+.add, .folder {
+  all: unset;
+  display: flex;
+  align-items: center;
+  gap: 5px;
   cursor: pointer;
-  font-size: 12px;
-  color: var(--muted);
+  font-size: 11px;
+  color: var(--ink-2);
   transition: opacity 0.22s, color 0.2s;
 }
-.add:hover { color: var(--ink); }
-/* Under the list: `+ task`, and the sticky's folder next to it. */
-.foot { display: flex; align-items: center; gap: 12px; margin: 4px 0 0 0; padding-right: 10px; }
+.add { flex: none; }
+.add svg { flex: none; width: 10px; height: 10px; }
+.add:hover, .folder:hover { color: var(--ink); }
+.folder { flex: 0 1 auto; min-width: 0; max-width: 170px; }
+.folder svg { flex: none; width: 14px; height: 12px; }
+.folder .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.folder.unset { color: var(--muted); }
+.folder.unset svg { opacity: 0.55; }
 
+/* The mesh behind the graph: the lines under the list's rows, run on across the window, and
+   the ones that cross them. Over the card's paper, under the nodes. */
+.mesh { position: absolute; z-index: 3; inset: var(--top) 0 0 0; overflow: hidden; pointer-events: none; visibility: hidden; }
+.app.graph .mesh { visibility: visible; }
+.mesh div { position: absolute; inset: 0; }
+.mesh .h { background-image: linear-gradient(var(--rule) 1px, transparent 1px); }
+.mesh .v { background-image: linear-gradient(to right, var(--rule) 1px, transparent 1px); opacity: 0; transition: opacity 0.3s; }
+.app.graph:not(.closing) .mesh .v { opacity: 1; }
+
+/* A name being typed on the graph: a text field over the node's box. */
 .prompt {
   all: unset;
   position: absolute;
-  z-index: 1;
-  min-width: 160px;
-  transform: translateY(-50%);
-  font: 10px/1.2 system-ui, -apple-system, "Helvetica Neue", sans-serif;
-  color: var(--on-bg);
-  padding: 0 2px;
+  z-index: 5;
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+  padding: 0 4px;
+  text-align: center;
+  font: 11px/1.2 system-ui, -apple-system, "Helvetica Neue", sans-serif;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--accent);
+  border-radius: 2px;
 }
 .prompt::placeholder { color: var(--muted); }
+
+/* The note under a hovered node: an old yellow tooltip. */
+.tip {
+  position: absolute;
+  z-index: 5;
+  transform: translateX(-50%);
+  padding: 1px 5px;
+  font-size: 10px;
+  white-space: nowrap;
+  color: #161618;
+  background: #ffffe1;
+  border: 1px solid #767676;
+  pointer-events: none;
+}
 
 /* The wheel: a node's menu as a thin ring of icons round it. */
 .wheel { position: absolute; z-index: 5; -webkit-app-region: no-drag; }
@@ -203,30 +309,11 @@ ul.sorting .text { cursor: grabbing; }
 .wheel .slice.off { cursor: default; }
 .wheel .slice.off > path { filter: none; }
 .wheel .slice.off svg { opacity: 0.35; }
-
-/* The settings window: a name and its colour on each line. */
-.settings { padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; }
-.settings label { display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
-.settings input[type="color"] { all: unset; width: 34px; height: 22px; border-radius: 6px; overflow: hidden; cursor: pointer; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15); }
-.settings input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
-.settings input[type="color"]::-webkit-color-swatch { border: none; }
 .wheel .slice svg { pointer-events: none; }
 
-/* Behind the front sticky: the bar takes no drag and nothing under it is clickable; the cover catches the click. */
-.cover { display: none; position: absolute; inset: 0; z-index: 20; -webkit-app-region: no-drag; }
-.app.behind .cover { display: block; }
-.app.behind .header, .app.behind .header * { -webkit-app-region: no-drag; }
-/* Folded behind: bar-coloured all the way down, so the strip tucked under the front sticky reads as part of the bar. */
-html:has(.app.behind), html:has(.app.behind) body { background: var(--strip-back); }
-.app.behind .card, .app.behind #graph { visibility: hidden; }
-/* In the stack: the bars behind are a shade darker, and each sticky's bar rounds over the one behind it. */
-.app.behind .header { background: var(--strip-back); }
-/* What shows past the rounded corners: the bar behind. */
-.app.stacked::before { content: ""; position: absolute; z-index: 5; top: 0; left: 0; right: 0; height: 36px; background: var(--strip-back); }
-.app.stacked .header { border-radius: 10px 10px 0 0; box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.07); }
-.app.stacked:not(.behind) .header { background: var(--strip); }
-/* The traffic lights sit on the front sticky's bar. A bar behind has none, so it is only its name, at the left edge. */
-.app.behind .header { padding-left: 16px; }
-/* The open sticky's name stands in the middle of its bar, clear of the lights and the switch. */
-.app:not(.behind) .title { position: absolute; left: 50%; transform: translateX(-50%); text-align: center; }
-.app.behind .flip { visibility: hidden; }
+/* The settings window: a name and its colour on each line. */
+.settings { padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; background: var(--chrome); height: 100%; }
+.settings label { display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
+.settings input[type="color"] { all: unset; width: 34px; height: 22px; border-radius: 2px; overflow: hidden; cursor: pointer; border: 1px solid var(--edge); }
+.settings input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.settings input[type="color"]::-webkit-color-swatch { border: none; }

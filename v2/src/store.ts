@@ -17,17 +17,20 @@ type Bridge = {
   contexts?(ids: string[]): Promise<Record<string, number | null>>;
   onContext?(fn: (id: string, tokens: number | null) => void): void;
   onMode?(fn: (mode: "sticky" | "graph") => void): void;
-  front?(): Promise<void>;
   onOrigin?(fn: (at: { x: number; y: number }) => void): void;
-  drag?(dx: number, dy: number): void;
-  dragEnd?(): void;
-  isBehind?(): Promise<[boolean, boolean]>;
-  onBehind?(fn: (behind: boolean, stacked: boolean) => void): void;
+  tabs?(): Promise<[Tab[], string | undefined]>;
+  onTabs?(fn: (list: Tab[], me: string) => void): void;
+  show?(ws: string): Promise<void>;
+  close?(ws: string): Promise<void>;
+  create?(): Promise<void>;
   fit?(w: number, h: number): Promise<void>;
   plan?(w: number, h: number): Promise<{ target: { x: number; y: number; width: number; height: number }; home: { x: number; y: number } }>;
   grow?(): Promise<void>;
   shrink?(w: number, h: number): Promise<void>;
 };
+
+/** An open sticky, as the tab strip shows it. */
+export type Tab = { ws: string; title: string };
 
 declare global {
   interface Window {

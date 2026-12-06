@@ -1,4 +1,4 @@
-// The v2 shell: one window holding a sticky per open workspace, stacked, and the menu-bar
+// The v2 shell: one window holding a sticky per open workspace, each a tab, and the menu-bar
 // icon that lists them. A workspace is one checklist file in ROOT; its graph sits in .notes.
 const { app, BrowserWindow, WebContentsView, ipcMain, Menu, Tray, nativeImage, screen, dialog } = require("electron");
 const { execFile } = require("node:child_process");
@@ -8,7 +8,7 @@ const os = require("node:os");
 
 const ROOT = process.env.BEDROCK_V2_ROOT || path.join(os.homedir(), "Documents", "bedrock-v2");
 const NOTES = path.join(ROOT, ".notes");
-/** The workspaces open now, in the order they were stacked: reopened as they were at launch. */
+/** The workspaces open now (their tabs, and which was in front last): reopened as they were at launch. */
 const OPEN = path.join(NOTES, "open.json");
 
 const stickyFile = (ws) => path.join(ROOT, `${ws}.md`);
@@ -340,23 +340,19 @@ let tray = null;
 let quitting = false;
 
 /**
- * The stack is ONE window. Each open sticky is a view inside it: the front one whole at the
- * bottom, each one behind it a title bar higher, folded to that bar. One window means one
- * frame to drag, one shadow, and nothing that can drift out of line.
+ * ONE window. Each open sticky is a view inside it, and a tab on every page's tab strip: the
+ * front one fills the window, the others are out of sight until their tab is clicked.
  */
 let shell = null;
-/** The open stickies: workspace → { ws, view, wide, target, home, size, behind, stacked }. */
+/** The open stickies, in tab order: workspace → { ws, view, wide, target, home, size }. */
 const open = new Map();
 const byContents = new Map();
 const wsOf = (e) => byContents.get(e.sender.id)?.ws ?? "sticky";
 const stateOf = (e) => byContents.get(e.sender.id);
 
-const BAR = 36;
-/** Each bar reaches this far under the one in front, so its rounded corners sit on it. */
-const TUCK = 14;
-/** Workspaces in the stack, front first. */
+/** Open workspaces, the front one first, then the ones shown before it. */
 let stack = [];
-/** The window's top-left corner while it is the stack (not while the front one is a graph). */
+/** The window's top-left corner while the front sticky is a card (not while it is a graph). */
 let anchor = null;
 
 function defaultAnchor() {
@@ -365,40 +361,17 @@ function defaultAnchor() {
 }
 
 const front = () => open.get(stack[0]);
-const live = () => stack.map((ws) => open.get(ws)).filter(Boolean);
 
-function tell(st, behind, stacked) {
-  if (st.behind === behind && st.stacked === stacked) return;
-  st.behind = behind;
-  st.stacked = stacked;
-  if (!st.view.webContents.isDestroyed()) st.view.webContents.send("v2-behind", behind, stacked);
-}
-
-/**
- * The front sticky's place on screen. As a card it hangs under the bars from `anchor`; as a
- * graph (`wide`) it is its own rectangle and the bars ride on top of it.
- */
+/** The window's place on screen: the front card hanging from `anchor`, or its graph's own rectangle. */
 function frontRect() {
-  const sts = live();
-  const top = sts[0];
-  const above = (sts.length - 1) * BAR;
+  const top = front();
   if (top.wide && top.rect) return top.rect;
   if (!anchor) anchor = defaultAnchor();
   const area = screen.getDisplayNearestPoint(anchor).workArea;
   const x = Math.max(area.x, Math.min(anchor.x, area.x + area.width - top.size.width));
-  const y = Math.max(area.y, Math.min(anchor.y, area.y + area.height - sts.length * BAR));
+  const y = Math.max(area.y, Math.min(anchor.y, area.y + area.height - 60));
   anchor = { x, y };
-  return { x, y: y + above, width: top.size.width, height: top.size.height };
-}
-
-/** Where the window and every view go right now: worked out fresh, so sizes that change mid-glide are followed. */
-function targets() {
-  const sts = live();
-  const n = sts.length;
-  const r = frontRect();
-  const above = (n - 1) * BAR;
-  const views = sts.map((st, i) => ({ st, b: { x: 0, y: (n - 1 - i) * BAR, width: r.width, height: i === 0 ? r.height : BAR + TUCK } }));
-  return { sts, win: { x: r.x, y: r.y - above, width: r.width, height: above + r.height }, views };
+  return { x, y, width: top.size.width, height: top.size.height };
 }
 
 /** The bounds we set last: a move or resize that isn't ours is the user's. */
@@ -408,79 +381,53 @@ function setWin(b) {
   shell.setBounds(b);
 }
 
-/** Tells each page where its own top-left corner is on screen (the morph flies dots in screen space). */
-function origins(win, views) {
-  for (const { st, b } of views) {
-    if (st.view.webContents.isDestroyed()) continue;
-    const o = { x: win.x + b.x, y: win.y + b.y };
-    if (st.origin && st.origin.x === o.x && st.origin.y === o.y) continue;
-    st.origin = o;
-    st.view.webContents.send("v2-origin", o);
-  }
-}
-
-function apply({ win, views }) {
+/** The window round the front sticky, which fills it; the page is told where its corner is on screen (the morph flies in screen space). */
+function apply() {
+  const st = front();
+  const win = frontRect();
   setWin(win);
-  for (const { st, b } of views) st.view.setBounds(b);
-  shell.setWindowButtonPosition({ x: 12, y: views[0].b.y + 12 });
-  origins(win, views);
+  st.view.setBounds({ x: 0, y: 0, width: win.width, height: win.height });
+  if (st.view.webContents.isDestroyed()) return;
+  if (st.origin && st.origin.x === win.x && st.origin.y === win.y) return;
+  st.origin = { x: win.x, y: win.y };
+  st.view.webContents.send("v2-origin", st.origin);
 }
 
-/** Which glide is running; a newer one takes over from wherever things are. */
+/** Which morph is running; a newer one takes over from wherever things are. */
 let glide = 0;
 let running = false;
-const GLIDE = 340;
-// Ease out: quick to leave, soft to land.
-const easeOut = (k) => 1 - (1 - k) ** 4;
+let shown = null;
 
-/**
- * Every view to its place in the window, and the window round them. `animate`: a sticky
- * brought forward slides down from its bar and opens into the card while the old front
- * slides up and folds into a bar; opened, closed and unfolded stickies glide the same way.
- */
-function layout(animate = false) {
+/** The front sticky's view on top and filling the window; the rest out of sight, each at the size it wants. */
+function layout() {
   if (!shell || shell.isDestroyed() || !stack.length) return;
-  const t = targets();
-  const n = t.sts.length;
-  // The front one goes on top at once, so it slides over the bars it passes.
-  for (let i = n - 1; i >= 0; i--) {
-    shell.contentView.addChildView(t.sts[i].view);
-    tell(t.sts[i], i > 0, i < n - 1);
+  const top = front();
+  for (const st of open.values()) {
+    if (st === top) continue;
+    st.view.setVisible(false);
+    st.view.setBounds({ x: 0, y: 0, ...st.size });
   }
-  if (!animate || !shell.isVisible()) {
-    // A glide under way lands on the new targets by itself.
-    if (!running) apply(t);
-    return;
+  top.view.setVisible(true);
+  if (shown !== top) {
+    shown = top;
+    shell.contentView.addChildView(top.view);
   }
-  const id = ++glide;
-  running = true;
-  const fromWin = shell.getBounds();
-  const from = new Map(
-    t.sts.map((st) => {
-      const b = st.view.getBounds();
-      // A view with no place yet (just opened) starts folded where the front card's bar is.
-      return [st.ws, b.width ? b : { ...t.views[0].b, height: BAR + TUCK }];
-    }),
-  );
-  const start = Date.now();
-  const step = () => {
-    if (id !== glide || !shell || shell.isDestroyed()) return;
-    const k = Math.min(1, (Date.now() - start) / GLIDE);
-    const e = easeOut(k);
-    const lerp = (a, b) => Math.round(a + (b - a) * e);
-    const box = (f, to) => ({ x: lerp(f.x, to.x), y: lerp(f.y, to.y), width: lerp(f.width, to.width), height: lerp(f.height, to.height) });
-    const now = targets();
-    apply({ win: box(fromWin, now.win), views: now.views.map(({ st, b }) => ({ st, b: box(from.get(st.ws) || b, b) })) });
-    if (k < 1) setTimeout(step, 8);
-    else running = false;
-  };
-  step();
+  // A morph under way lands on the new size by itself.
+  if (!running) apply();
+}
+
+/** Every page draws the same tab strip: the open stickies by title, its own the selected one. */
+async function tabs() {
+  const titles = new Map((await workspaces()).map((w) => [w.ws, w.title]));
+  const list = [...open.keys()].map((ws) => ({ ws, title: titles.get(ws) || ws }));
+  for (const st of open.values()) if (!st.view.webContents.isDestroyed()) st.view.webContents.send("v2-tabs", list, st.ws);
+  return list;
 }
 
 /**
  * The front card into the graph and back: its rectangle moves a step every few milliseconds
- * (not macOS's animation, which slides the frame while the page has already jumped), the bars
- * riding on top of it. Each step the page lays out to the frame it is in.
+ * (not macOS's animation, which slides the frame while the page has already jumped). Each
+ * step the page lays out to the frame it is in.
  */
 function morphTo(st, to, ms = 460) {
   const from = { ...frontRect() };
@@ -496,7 +443,7 @@ function morphTo(st, to, ms = 460) {
       const e = ease(k);
       const lerp = (a, b) => Math.round(a + (b - a) * e);
       st.rect = { x: lerp(from.x, to.x), y: lerp(from.y, to.y), width: lerp(from.width, to.width), height: lerp(from.height, to.height) };
-      apply(targets());
+      apply();
       if (k < 1) setTimeout(step, 8);
       else {
         running = false;
@@ -517,61 +464,58 @@ ipcMain.handle("v2-fit", (e, w, h) => {
 });
 
 // Asked once the page is listening (what was sent before then is lost).
-ipcMain.handle("v2-is-behind", (e) => {
+ipcMain.handle("v2-tabs", async (e) => {
   const st = stateOf(e);
   if (st?.origin) e.sender.send("v2-origin", st.origin);
-  return st ? [!!st.behind, !!st.stacked] : [false, false];
+  return [await tabs(), st?.ws];
 });
 
-// A click on a bar behind the front one (not a drag). A front sticky open as a graph folds
-// back into its card first.
-ipcMain.handle("v2-front", async (e) => {
-  const st = stateOf(e);
-  if (!st || stack[0] === st.ws) return;
+/** A front sticky open as a graph folds back into its card first. */
+async function foldFront() {
   const top = front();
-  if (top?.wide) {
-    // (A graph still opening can't fold yet: then it just waits a moment and comes forward anyway.)
-    const back = new Promise((r) => {
-      top.folded = r;
-      setTimeout(r, 1500);
-    });
-    top.view.webContents.send("v2-mode", "sticky");
-    await back;
-  }
-  toFront(st.ws);
-  st.view.webContents.focus();
+  if (!top?.wide) return;
+  // (A graph still opening can't fold yet: then it just waits a moment and the tab changes anyway.)
+  const back = new Promise((r) => {
+    top.folded = r;
+    setTimeout(r, 1500);
+  });
+  top.view.webContents.send("v2-mode", "sticky");
+  await back;
+}
+
+// A click on a tab, its ×, and the + at the strip's end.
+ipcMain.handle("v2-show", async (_e, ws) => {
+  if (!open.has(ws) || stack[0] === ws) return;
+  await foldFront();
+  toFront(ws);
+  front()?.view.webContents.focus();
+});
+ipcMain.handle("v2-close", (_e, ws) => closeSticky(ws));
+ipcMain.handle("v2-create", async () => {
+  await foldFront();
+  await create();
 });
 
-// A bar behind dragged: the whole stack moves with it.
-let dragFrom = null;
-ipcMain.on("v2-drag", (_e, dx, dy) => {
-  if (!shell) return;
-  if (!dragFrom) dragFrom = shell.getBounds();
-  shell.setPosition(Math.round(dragFrom.x + dx), Math.round(dragFrom.y + dy));
-});
-ipcMain.on("v2-drag-end", () => (dragFrom = null));
-
-/** A sticky to the front of the stack. */
+/** A sticky to the front: its tab selected. */
 function toFront(ws) {
   if (stack[0] === ws || front()?.wide) return;
   stack = [ws, ...stack.filter((w) => w !== ws)];
   remember();
-  layout(true);
+  layout();
 }
 
 /**
- * Where the graph opens: from the card, towards the middle of the screen. The bars stay on
- * top of it all the way; back, it closes onto the card at home.
+ * Where the graph opens: from the card, towards the middle of the screen; back, it closes
+ * onto the card at home.
  */
 ipcMain.handle("v2-plan", (e, w, h) => {
   const st = stateOf(e);
   if (!st || stack[0] !== st.ws) return null;
   st.home = frontRect();
-  const above = (stack.length - 1) * BAR;
   const area = screen.getDisplayMatching(st.home).workArea;
   // As big as the graph asks for — packed round its nodes — up to most of the screen.
   const width = Math.round(Math.min(w, area.width * 0.9));
-  const height = Math.round(Math.min(h, (area.height - above) * 0.9));
+  const height = Math.round(Math.min(h, area.height * 0.9));
   // The card's corner farthest from the screen's centre stays put; the graph grows from it
   // towards the centre (and, short of room, glides back onto the screen).
   const h0 = st.home;
@@ -580,7 +524,7 @@ ipcMain.handle("v2-plan", (e, w, h) => {
   const fit = (at, size, lo, hi) => Math.max(lo, Math.min(at, hi - size));
   st.target = {
     x: fit(right ? h0.x + h0.width - width : h0.x, width, area.x, area.x + area.width),
-    y: fit(below ? h0.y + h0.height - height : h0.y, height, area.y + above, area.y + area.height),
+    y: fit(below ? h0.y + h0.height - height : h0.y, height, area.y, area.y + area.height),
     width,
     height,
   };
@@ -603,7 +547,7 @@ ipcMain.handle("v2-shrink", async (e, w, h) => {
   st.size = { width: Math.ceil(w), height: Math.ceil(h) };
   st.wide = false;
   st.rect = null;
-  anchor = { x: st.home.x, y: st.home.y - (stack.length - 1) * BAR };
+  anchor = { x: st.home.x, y: st.home.y };
   layout();
   st.folded?.();
   st.folded = null;
@@ -650,9 +594,9 @@ function trayIcon() {
   return image;
 }
 
-const remember = () => write(OPEN, JSON.stringify({ stack, anchor }));
+const remember = () => write(OPEN, JSON.stringify({ stack, anchor, tabs: [...open.keys()] }));
 
-/** Brings a workspace forward, opening it on top of the stack if it isn't open. */
+/** Brings a workspace forward, opening it in a new tab if it isn't open. */
 function show(ws) {
   if (open.has(ws)) toFront(ws);
   else createView(ws);
@@ -747,22 +691,23 @@ function createShell() {
     height: 340,
     ...anchor,
     titleBarStyle: "hiddenInset",
-    trafficLightPosition: { x: 12, y: 12 },
-    // The bar grey: what shows in window area no view has painted yet.
-    backgroundColor: "#ebebe9",
+    // Square corners, as far as macOS lets a window with its lights have them.
+    roundedCorners: false,
+    trafficLightPosition: { x: 12, y: 9 },
+    // The chrome's grey: what shows in window area no view has painted yet.
+    backgroundColor: "#ececec",
     resizable: false,
     maximizable: false,
     fullscreenable: false,
     show: false,
   });
-  // Dragged by its bar: the whole stack moves, as one. In the graph it can also be resized.
+  // Dragged by its title bar. In the graph it can also be resized.
   const moved = () => {
     const b = shell.getBounds();
     if (running || (ours && b.x === ours.x && b.y === ours.y && b.width === ours.width && b.height === ours.height)) return;
     ours = b;
     const top = front();
-    const above = (stack.length - 1) * BAR;
-    if (top?.wide) top.rect = { x: b.x, y: b.y + above, width: b.width, height: b.height - above };
+    if (top?.wide) top.rect = { ...b };
     else anchor = { x: b.x, y: b.y };
     layout();
     clearTimeout(shell.settle);
@@ -771,7 +716,7 @@ function createShell() {
   shell.on("move", moved);
   shell.on("resize", moved);
   shell.on("focus", () => front()?.view.webContents.focus());
-  // The red light closes the front sticky, not the stack.
+  // The red light closes the front sticky, not the others.
   shell.on("close", (e) => {
     if (quitting) return;
     e.preventDefault();
@@ -779,7 +724,7 @@ function createShell() {
   });
 }
 
-/** Closing a sticky takes it off the stack; it stays in the menu to open again. */
+/** Closing a sticky takes its tab away; it stays in the menu to open again. */
 function closeSticky(ws) {
   const st = open.get(ws);
   if (!st) return;
@@ -789,32 +734,36 @@ function closeSticky(ws) {
   byContents.delete(st.id);
   shell.contentView.removeChildView(st.view);
   st.view.webContents.close();
+  if (shown === st) shown = null;
   remember();
   if (!stack.length) {
     shell.destroy();
     shell = null;
     return;
   }
-  // Closed while open as a graph: the rest come back as the stack, where it was.
+  // Closed while open as a graph: the next one comes back as a card, where this one's was.
   if (wasFront && st.wide) shell.setResizable(false);
-  layout(true);
+  layout();
+  tabs();
   front()?.view.webContents.focus();
 }
 
-/** Opens a sticky; `top`: on top of the stack (else at the back, as when reopening the stack at launch). */
+/** Opens a sticky in a new tab; `top`: in front (else behind the others, as when reopening them at launch). */
 function createView(ws, top = true) {
   if (!shell) createShell();
   const view = new WebContentsView({ webPreferences: { preload: path.join(__dirname, "preload.cjs") } });
-  view.setBackgroundColor("#ebebe9");
+  view.setBackgroundColor("#ececec");
   const id = view.webContents.id;
-  const st = { ws, view, id, wide: false, target: null, home: null, size: { width: 300, height: 340 }, behind: null, stacked: null };
+  const st = { ws, view, id, wide: false, target: null, home: null, size: { width: 300, height: 340 } };
   open.set(ws, st);
   byContents.set(id, st);
   // A sticky added while the front one is a graph waits behind it.
   stack = top && !front()?.wide ? [ws, ...stack.filter((w) => w !== ws)] : [...stack.filter((w) => w !== ws), ws];
   remember();
   shell.contentView.addChildView(view);
-  layout(top);
+  shown = null;
+  layout();
+  tabs();
   view.webContents.once("did-finish-load", () => {
     if (shell && !shell.isVisible()) shell.show();
     if (stack[0] === ws) view.webContents.focus();
@@ -828,7 +777,7 @@ app.on("before-quit", () => (quitting = true));
 // Every sticky closed is not a quit: the menu-bar icon stays.
 app.on("window-all-closed", () => {});
 
-// One Bedrock at a time: opening it again brings the stack forward.
+// One Bedrock at a time: opening it again brings the window forward.
 if (!app.requestSingleInstanceLock()) app.exit(0);
 app.on("second-instance", () => {
   if (!open.size) return show("sticky");
@@ -841,15 +790,24 @@ app.whenReady().then(async () => {
   app.dock?.hide();
   createTray();
   let last = [];
+  let order = [];
   try {
     const saved = JSON.parse((await read(OPEN)) || "[]");
     // Older files hold just the list of open workspaces.
     last = Array.isArray(saved) ? saved : saved.stack || [];
     if (saved.anchor) anchor = saved.anchor;
+    order = saved.tabs || [];
   } catch {
     /* unreadable: start with the first sticky */
   }
   const there = new Set((await workspaces()).map((w) => w.ws));
   const reopen = last.filter((ws) => there.has(ws));
-  for (const ws of reopen.length ? reopen : ["sticky"]) createView(ws, false);
+  // The tabs in the order they stood in, and the one that was in front in front again.
+  const inOrder = [...order.filter((ws) => reopen.includes(ws)), ...reopen.filter((ws) => !order.includes(ws))];
+  for (const ws of inOrder.length ? inOrder : ["sticky"]) createView(ws, false);
+  if (reopen.length) {
+    stack = reopen;
+    remember();
+    layout();
+  }
 });

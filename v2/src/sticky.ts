@@ -1,9 +1,11 @@
-// The sticky: a card with the one checklist and its `+ task` button; rows are dragged to
-// reorder them. Each
-// row's round box is drawn like a graph node at its smallest, so in the morph the box
-// simply becomes the node.
+// The sticky: under the window's title bar, a strip of tabs, one per open sticky; then the
+// card: the one checklist, each task a row with a grey line under it, and a foot with `task`
+// and the folder. One square button in the window's bottom right corner switches between
+// the list and the graph. Rows are dragged to reorder them. Each row's square box is drawn
+// like a graph node folded small, so in the morph the box simply becomes the node.
 import type { How } from "./graph";
 import type { Doc, Point, Task } from "./model";
+import type { Tab } from "./store";
 
 type Actions = {
   toggle(id: string): void;
@@ -13,7 +15,13 @@ type Actions = {
   child(parent: string, text: string, how?: How): void;
   menu(id: string): void;
   retitle(title: string): void;
+  flip(): void;
 };
+
+type Mode = "sticky" | "graph";
+
+/** A row's height, and the mesh's square. */
+export const ROW = 28;
 
 type Edit = { commit(value: string): void; cancel(): void };
 
@@ -28,7 +36,8 @@ export class Sticky {
   private body: HTMLElement;
   private list: HTMLUListElement;
   private heading: HTMLElement;
-  readonly flip: HTMLButtonElement;
+  private strip: HTMLElement;
+  private flip: HTMLButtonElement;
   readonly folder: HTMLButtonElement;
 
   constructor(
@@ -36,28 +45,34 @@ export class Sticky {
     private on: Actions,
   ) {
     this.card = el("div", "card");
-    // The window's top line, the same in both views: traffic lights, the title (only shown,
-    // never typed over), and one switch whose word says where it goes.
+    // The window's title bar, the same in both views: traffic lights and the title (only
+    // shown, never typed over).
     const header = el("div", "header");
     this.heading = el("span", "title");
     this.heading.dataset.placeholder = "untitled";
+    header.append(this.heading);
+    // The switch: one square in the window's bottom right corner, on the card's foot in the
+    // list and in the graph's corner, drawn as where it goes.
+    this.flip = el("button", "flip");
+    this.flip.addEventListener("click", () => this.on.flip());
+    this.setMode("sticky");
+    // Under the title bar, the open stickies as tabs.
+    this.strip = el("div", "tabs");
     // The folder its new Claude sessions start in, as Terminal shows it: click to choose another.
-    // It sits under the list, next to `+ task`.
+    // It sits under the list, next to `task`.
     this.folder = el("button", "folder");
     this.setFolder(null);
-    this.flip = el("button", "flip");
-    this.setFlip("graph");
-    header.append(this.heading, this.flip);
     this.body = el("div", "body");
     this.list = el("ul", "");
     const add = el("button", "add");
-    add.textContent = "+ task";
+    add.innerHTML = PLUS_ICON;
+    add.append("task");
     add.addEventListener("click", () => this.draft());
     const foot = el("div", "foot");
     foot.append(add, this.folder);
-    this.body.append(this.list, foot);
-    this.card.append(this.body);
-    root.append(header, this.card);
+    this.body.append(this.list);
+    this.card.append(this.body, foot);
+    root.append(header, this.strip, this.card, this.flip);
   }
 
   setFolder(dir: string | null): void {
@@ -68,10 +83,35 @@ export class Sticky {
     this.folder.replaceChildren(folderIcon(), name);
   }
 
-  /** The switch shows where it goes: the Bedrock graph, or back to the list. */
-  setFlip(to: "graph" | "sticky"): void {
-    this.flip.title = to === "graph" ? "Graph" : "List";
-    this.flip.innerHTML = to === "graph" ? GRAPH_ICON : LIST_ICON;
+  /** The view in use: the switch shows the other one, where it goes. */
+  setMode(mode: Mode): void {
+    this.flip.title = mode === "sticky" ? "Graph" : "List";
+    this.flip.innerHTML = mode === "sticky" ? GRAPH_ICON : LIST_ICON;
+  }
+
+  /** The open stickies as tabs, this one's selected; a click shows another, × closes one, + makes a new one. */
+  setTabs(list: Tab[], me: string | undefined): void {
+    const tabs = list.map((t) => {
+      const tab = el("div", t.ws === me ? "tab on" : "tab");
+      const name = el("span", "name");
+      name.textContent = t.title;
+      const close = el("button", "close");
+      close.textContent = "×";
+      close.title = "Close";
+      close.addEventListener("click", (e) => {
+        e.stopPropagation();
+        window.v2?.close?.(t.ws);
+      });
+      tab.title = t.title;
+      tab.append(name, close);
+      tab.addEventListener("click", () => t.ws !== me && window.v2?.show?.(t.ws));
+      return tab;
+    });
+    const fresh = el("button", "newtab");
+    fresh.textContent = "+";
+    fresh.title = "New sticky";
+    fresh.addEventListener("click", () => window.v2?.create?.());
+    this.strip.replaceChildren(...tabs, fresh);
   }
 
   setTitle(title: string): void {
@@ -82,6 +122,8 @@ export class Sticky {
   render(doc: Doc, joined: [string, string][] = [], ring?: (t: Task) => string): void {
     if (ring) this.ring = ring;
     this.list.replaceChildren(...doc.tasks.map((t) => this.row(t)));
+    // A name that wraps takes whole rows, so every grey line stands on the mesh's 28px.
+    for (const li of this.list.querySelectorAll<HTMLElement>("li")) li.style.minHeight = `${Math.ceil(li.offsetHeight / ROW) * ROW}px`;
     const pairs = new Set(joined.flatMap(([a, b]) => [`${a}>${b}`, `${b}>${a}`]));
     this.joins = (li) => {
       const prev = li.previousElementSibling as HTMLElement | null;
@@ -105,6 +147,11 @@ export class Sticky {
       out.set(li.dataset.id!, { x: r.left + r.width / 2 - base.left, y: r.top + r.height / 2 - base.top });
     }
     return out;
+  }
+
+  /** Where the list starts, measured down from `base`: the graph's mesh is ruled a row apart from here. */
+  top(base: DOMRect): number {
+    return this.list.getBoundingClientRect().top - base.top;
   }
 
   private row(t: Task): HTMLLIElement {
@@ -284,8 +331,9 @@ const GRAPH_ICON =
   `<g fill="currentColor"><circle cx="298" cy="298" r="48"/><circle cx="472" cy="442" r="90"/><circle cx="726" cy="372" r="48"/>` +
   `<circle cx="298" cy="610" r="48"/><circle cx="683" cy="646" r="90"/><circle cx="458" cy="726" r="48"/></g></svg>`;
 
-// A to-do list: round boxes like the sticky's rows, each with its line.
+// A to-do list: square boxes like the sticky's rows, each with its line.
 const LIST_ICON =
-  `<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">` +
-  `<circle cx="3" cy="3.5" r="1.6"/><circle cx="3" cy="8" r="1.6"/><circle cx="3" cy="12.5" r="1.6"/>` +
-  `<path d="M7 3.5h7.5M7 8h7.5M7 12.5h7.5"/></svg>`;
+  `<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2">` +
+  `<path d="M1.5 2h3v3h-3zM1.5 6.5h3v3h-3zM1.5 11h3v3h-3zM7 3.5h7.5M7 8h7.5M7 12.5h7.5"/></svg>`;
+
+const PLUS_ICON = `<svg viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 1.5v9M1.5 6h9"/></svg>`;
