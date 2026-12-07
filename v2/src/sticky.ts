@@ -22,6 +22,8 @@ type Mode = "sticky" | "graph";
 
 /** A row's height, and the mesh's square. */
 export const ROW = 28;
+/** As tall as the window gets as a list (then the list scrolls); the graph's window is a square this size. */
+export const SIDE = 494;
 
 type Edit = { commit(value: string): void; cancel(): void };
 
@@ -44,8 +46,8 @@ export class Sticky {
     private on: Actions,
   ) {
     this.card = el("div", "card");
-    // The window's top bar, the same in both views: one red button at its left, which closes
-    // this sticky; the rest is what the window is dragged by. No name: the tab says it.
+    // The window's top bar, the same in both views: one red button at its left, which puts the
+    // whole window away; the rest is what the window is dragged by. No name: the tab says it.
     const header = el("div", "header");
     const close = el("button", "shut");
     close.title = "Close";
@@ -72,7 +74,10 @@ export class Sticky {
     foot.append(add, this.folder);
     this.body.append(this.list);
     this.card.append(this.body, foot);
-    root.append(header, this.strip, this.card, this.flip);
+    // The graph's ground: a mesh a row to the square, its lines across where the rows' lines are.
+    const mesh = el("div", "mesh");
+    mesh.append(el("div", "h"), el("div", "v"));
+    root.append(header, this.strip, this.card, mesh, this.flip);
   }
 
   setFolder(dir: string | null): void {
@@ -143,11 +148,6 @@ export class Sticky {
       out.set(li.dataset.id!, { x: r.left + r.width / 2 - base.left, y: r.top + r.height / 2 - base.top });
     }
     return out;
-  }
-
-  /** Where the list starts, measured down from `base`: the graph's mesh is ruled a row apart from here. */
-  top(base: DOMRect): number {
-    return this.list.getBoundingClientRect().top - base.top;
   }
 
   private row(t: Task): HTMLLIElement {

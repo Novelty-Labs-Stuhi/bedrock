@@ -40,7 +40,7 @@ html:has(.app.wide), html:has(.app.wide) body { background: var(--bg); }
 /* Above the card while the boxes fly, so they land on top of its rows. */
 .app.graph #graph { visibility: visible; z-index: 4; }
 
-/* The top bar: one red button at its left closes the sticky; drag the bar to move the window. */
+/* The top bar: one red button at its left puts the window away; drag the bar to move the window. */
 .header { position: absolute; z-index: 6; top: 0; left: 0; right: 0; height: 30px; background: var(--chrome); -webkit-app-region: drag; }
 .shut {
   all: unset;
@@ -140,7 +140,8 @@ html:has(.app.wide), html:has(.app.wide) body { background: var(--bg); }
   top: var(--top);
   left: 0;
   width: 300px;
-  max-height: 640px;
+  /* With the bars above it, 494px: the window is never taller, and the graph's is a square that size. */
+  max-height: 438px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -169,7 +170,7 @@ li {
   background: var(--card);
 }
 /* In the graph the mesh's own lines stand exactly where these were. */
-.app.graph li { border-bottom-color: transparent; background: none; }
+.app.graph:not(.closing) li { border-bottom-color: transparent; background: none; }
 
 .dot {
   flex: none;
@@ -250,13 +251,16 @@ ul.sorting .text { cursor: grabbing; }
 .folder.unset { color: var(--muted); }
 .folder.unset svg { opacity: 0.55; }
 
-/* The mesh behind the graph: the lines under the list's rows, run on across the window, and
-   the ones that cross them. Over the card's paper, under the nodes. */
-.mesh { position: absolute; z-index: 3; inset: var(--top) 0 0 0; overflow: hidden; pointer-events: none; visibility: hidden; }
+/* The mesh behind the graph. As the list opens it is fixed to the window: its lines across are the lines under the
+   list's rows (the last pixel of each 28), run on across the window; the ones down fade in.
+   Over the card's paper, under the nodes. */
+.mesh { position: absolute; z-index: 3; inset: var(--top) 0 0 0; pointer-events: none; visibility: hidden; transition: opacity 0.2s; }
+/* On the way back to the list it just fades: the rows have their own lines. */
+.app.closing .mesh { opacity: 0; }
 .app.graph .mesh { visibility: visible; }
 .mesh div { position: absolute; inset: 0; }
-.mesh .h { background-image: linear-gradient(var(--rule) 1px, transparent 1px); }
-.mesh .v { background-image: linear-gradient(to right, var(--rule) 1px, transparent 1px); opacity: 0; transition: opacity 0.3s; }
+.mesh .h { background: linear-gradient(var(--rule) 1px, transparent 1px) 0 27px / 100% 28px; }
+.mesh .v { background: linear-gradient(to right, var(--rule) 1px, transparent 1px) 27px 0 / 28px 100%; opacity: 0; transition: opacity 0.3s; }
 .app.graph:not(.closing) .mesh .v { opacity: 1; }
 
 /* A name being typed on the graph: a text field over the node's box. */

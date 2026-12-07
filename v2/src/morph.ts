@@ -2,13 +2,15 @@
 // will end up and where the window will be; then a single animation — same length and
 // easing as the window's — carries each dot in a straight line across the screen from its
 // checkbox to its place in the graph, while the window opens round it. Back is the same,
-// into the card, while the window closes. Behind the graph is a mesh of grey lines, a row of
-// the list to a square: through the morph the lines that part the list's rows stay exactly
-// where they are on screen and run on across the window, and the lines that cross them fade
-// in. Once open, the mesh is the graph's ground: it moves and zooms with the boxes.
+// into the card, while the window closes. The graph's window is a square as tall as the
+// list is allowed to grow, opened sideways from the card with its top where the card's is —
+// so through the way out the mesh of grey lines behind it, a row of the list to a square,
+// never moves: its lines across are the lines that part the list's rows, and the ones down
+// fade in. Once the graph is open the mesh is its ground, and moves and zooms with the
+// boxes; on the way back it just fades.
 import type { Core, LayoutOptions, NodeCollection, NodeSingular } from "cytoscape";
 import { spot, type Graph, type Ring } from "./graph";
-import { ROW, type Sticky } from "./sticky";
+import { ROW, SIDE, type Sticky } from "./sticky";
 import { edges, type Doc, type Layout, type Links, type Point, type Task } from "./model";
 
 /** Must match the window's own animation in electron/main.cjs. */
@@ -23,63 +25,38 @@ type View = { zoom: number; pan: Point };
  * the whole stack, so the window's position (window.screenX) isn't it: the main process says.
  */
 export const at: Point = { x: window.screenX, y: window.screenY };
-window.v2?.onOrigin?.((p) => {
-  Object.assign(at, p);
-  hold();
-});
+window.v2?.onOrigin?.((p) => Object.assign(at, p));
 
-let lines: { h: HTMLElement; v: HTMLElement } | null = null;
-let ground: Core | null = null;
-/** Where the list's lines stand in the page: a line down at x, a line across at y. */
-let base: Point = { x: 0, y: 0 };
-/** Through a morph: where on screen the page's corner was when the mesh was ruled; the window moves round it. */
-let pin: Point | null = null;
-/** Once open: the same lines, in the graph's own space. */
-let origin0: Point = { x: 0, y: 0 };
-
-const draw = (x: number, y: number, size: number): void => {
-  if (!lines) return;
-  lines.h.style.backgroundSize = `100% ${size}px`;
-  lines.h.style.backgroundPositionY = `${Math.round(y)}px`;
-  lines.v.style.backgroundSize = `${size}px 100%`;
-  lines.v.style.backgroundPositionX = `${Math.round(x)}px`;
-};
-const hold = (): void => {
-  if (pin) return draw(pin.x - at.x + base.x, pin.y - at.y + base.y, ROW);
+/** The mesh once the graph is open: its square and one of its crossings, in the graph's own space. */
+let ground: { cy: Core; h: HTMLElement; v: HTMLElement; unit: number; o: Point } | null = null;
+const lay = (): void => {
   if (!ground) return;
-  const z = ground.zoom();
-  const p = ground.pan();
-  draw(p.x + z * origin0.x, p.y + z * origin0.y, ROW * z);
-};
-
-/** Rules the mesh from the list as it stands, with the page's corner at `corner` on screen, and holds it there. */
-function rule(root: HTMLElement, sticky: Sticky, cy: Core, corner: Point): void {
-  let box = root.querySelector<HTMLElement>(".mesh");
-  if (!box) {
-    box = document.createElement("div");
-    box.className = "mesh";
-    lines = { h: document.createElement("div"), v: document.createElement("div") };
-    lines.h.className = "h";
-    lines.v.className = "v";
-    box.append(lines.h, lines.v);
-    root.append(box);
-    ground = cy;
-    cy.on("viewport", hold);
-  }
-  // A row's line is the last pixel of its 28.
-  base = { x: 0, y: sticky.top(box.getBoundingClientRect()) + ROW - 1 };
-  pin = { ...corner };
-  hold();
-}
-
-/** The morph is over: the mesh, where it stands, is the graph's ground from here. */
-function settle(cy: Core): void {
-  if (!pin) return;
+  const { cy, h, v, unit, o } = ground;
   const z = cy.zoom();
   const p = cy.pan();
-  origin0 = { x: (pin.x - at.x + base.x - p.x) / z, y: (pin.y - at.y + base.y - p.y) / z };
-  pin = null;
-  hold();
+  h.style.backgroundSize = `100% ${unit * z}px`;
+  h.style.backgroundPosition = `0 ${p.y + z * o.y}px`;
+  v.style.backgroundSize = `${unit * z}px 100%`;
+  v.style.backgroundPosition = `${p.x + z * o.x}px 0`;
+};
+let listening = false;
+const lines = (root: HTMLElement) => ({ h: root.querySelector<HTMLElement>(".mesh .h")!, v: root.querySelector<HTMLElement>(".mesh .v")! });
+
+/** The mesh back on the list's lines, fixed to the window (as the stylesheet draws it). */
+function pinMesh(root: HTMLElement): void {
+  ground = null;
+  const { h, v } = lines(root);
+  for (const e of [h, v]) e.style.backgroundSize = e.style.backgroundPosition = "";
+}
+
+/** The mesh, exactly where it stands, handed to the graph: from here it pans and zooms with the boxes. */
+function freeMesh(root: HTMLElement, cy: Core): void {
+  const z = cy.zoom();
+  const p = cy.pan();
+  ground = { cy, ...lines(root), unit: ROW / z, o: { x: (ROW - 1 - p.x) / z, y: (ROW - 1 - p.y) / z } };
+  if (!listening) cy.on("viewport", lay);
+  listening = true;
+  lay();
 }
 
 /** Where the graph area's top-left corner is on screen right now (it sits under the top line). */
@@ -126,17 +103,16 @@ function fly(cy: Core, from: Map<string, Point>, to: Map<string, Point>, v0: Vie
   });
 }
 
-/** Room kept round the graph: its outermost boxes reach this far past their centres. */
-const PAD = 96;
-
-/** The view that frames these points in an area this size, never past 1:1. */
+/**
+ * The view the graph opens in: always 1:1, so a name reads the same however many tasks there
+ * are, with the graph's middle in the middle of the area. A graph bigger than the window
+ * runs off its edges, to be panned to.
+ */
 function framing(points: Point[], width: number, height: number): View {
-  const pad = PAD;
   const xs = points.map((p) => p.x);
   const ys = points.map((p) => p.y);
-  const x1 = Math.min(...xs), x2 = Math.max(...xs), y1 = Math.min(...ys), y2 = Math.max(...ys);
-  const zoom = Math.min(1, (width - pad * 2) / Math.max(x2 - x1, 1), (height - pad * 2) / Math.max(y2 - y1, 1));
-  return { zoom, pan: { x: width / 2 - zoom * ((x1 + x2) / 2), y: height / 2 - zoom * ((y1 + y2) / 2) } };
+  const mid = (vs: number[]) => (vs.length ? (Math.min(...vs) + Math.max(...vs)) / 2 : 0);
+  return { zoom: 1, pan: { x: Math.round(width / 2 - mid(xs)), y: Math.round(height / 2 - mid(ys)) } };
 }
 
 export async function toGraph(
@@ -163,14 +139,10 @@ export async function toGraph(
     const s = starts.get(n.id());
     if (s) n.position({ ...s });
   });
-  // The window is packed round the graph: its size comes from how much room the nodes take.
+  // The window is always the same square, and the graph in it always 1:1.
   const pts = [...targets.values()];
   const top = cy.container()!.getBoundingClientRect().top;
-  const span = (vs: number[]) => Math.max(...vs) - Math.min(...vs);
-  const view = await plan(
-    Math.max(360, Math.round(span(pts.map((p) => p.x)) + PAD * 2)),
-    Math.max(300, Math.round(span(pts.map((p) => p.y)) + PAD * 2 + top)),
-  );
+  const view = await plan(SIDE, SIDE);
   const v1 = framing(pts, view.width, view.height - top);
   const here = origin(cy);
   const from = new Map<string, Point>();
@@ -184,7 +156,7 @@ export async function toGraph(
   );
 
   // The swap: the checkboxes are now nodes, the card's words and paper fade, and all of it moves at once.
-  rule(root, sticky, cy, at);
+  pinMesh(root);
   cy.edges().style("opacity", 0);
   root.classList.add("graph");
   sticky.card.classList.add("bare", "nodots");
@@ -196,7 +168,7 @@ export async function toGraph(
     targets.forEach((p, id) => cy.getElementById(id).position({ ...p }));
   });
   sticky.card.classList.add("gone");
-  settle(cy);
+  freeMesh(root, cy);
 }
 
 export async function toSticky(root: HTMLElement, sticky: Sticky, graph: Graph, home: Point, shrink: () => Promise<unknown>) {
@@ -213,8 +185,6 @@ export async function toSticky(root: HTMLElement, sticky: Sticky, graph: Graph, 
   });
   const v0 = { zoom: cy.zoom(), pan: { ...cy.pan() } };
 
-  // The mesh again ruled from the rows as they are now, where the card is going.
-  rule(root, sticky, cy, home);
   root.classList.add("closing");
   graph.fold(true);
   cy.edges().animate({ style: { opacity: 0 } }, { duration: 200 });
@@ -226,7 +196,6 @@ export async function toSticky(root: HTMLElement, sticky: Sticky, graph: Graph, 
   await Promise.all([fly(cy, from, to, v0, { zoom: 1, pan: { x: 0, y: 0 } }, showCard), shrink()]);
   sticky.card.classList.remove("nodots");
   root.classList.remove("graph", "closing");
-  pin = null;
 }
 
 /** Where every node goes, in model space: its saved spot, a free spot by its neighbours, or — the first time — a fresh layout. */
@@ -323,7 +292,7 @@ const COLA = {
   name: "cola",
   randomize: false,
   fit: false,
-  edgeLength: 150,
+  edgeLength: 115,
   nodeSpacing: 10,
   avoidOverlap: true,
   nodeDimensionsIncludeLabels: false,

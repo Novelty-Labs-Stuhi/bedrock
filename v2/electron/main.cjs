@@ -490,8 +490,9 @@ ipcMain.handle("v2-show", async (_e, ws) => {
   toFront(ws);
   front()?.view.webContents.focus();
 });
-// A tab's ×, or (with no name) the red button of the sticky that asks.
-ipcMain.handle("v2-close", (e, ws) => closeSticky(ws ?? wsOf(e)));
+// A tab's × closes that sticky. The red button (no name) puts the whole window away, tabs and
+// all: the menu-bar icon brings it back as it was.
+ipcMain.handle("v2-close", (_e, ws) => (ws ? closeSticky(ws) : shell?.hide()));
 ipcMain.handle("v2-create", async () => {
   await foldFront();
   await create();
@@ -514,18 +515,16 @@ ipcMain.handle("v2-plan", (e, w, h) => {
   if (!st || stack[0] !== st.ws) return null;
   st.home = frontRect();
   const area = screen.getDisplayMatching(st.home).workArea;
-  // As big as the graph asks for — packed round its nodes — up to most of the screen.
   const width = Math.round(Math.min(w, area.width * 0.9));
   const height = Math.round(Math.min(h, area.height * 0.9));
-  // The card's corner farthest from the screen's centre stays put; the graph grows from it
-  // towards the centre (and, short of room, glides back onto the screen).
+  // The graph opens sideways from the card, towards the screen's centre, its top where the
+  // card's is (short of room below, it glides up onto the screen).
   const h0 = st.home;
   const right = h0.x + h0.width / 2 > area.x + area.width / 2;
-  const below = h0.y + h0.height / 2 > area.y + area.height / 2;
   const fit = (at, size, lo, hi) => Math.max(lo, Math.min(at, hi - size));
   st.target = {
     x: fit(right ? h0.x + h0.width - width : h0.x, width, area.x, area.x + area.width),
-    y: fit(below ? h0.y + h0.height - height : h0.y, height, area.y, area.y + area.height),
+    y: fit(h0.y, height, area.y, area.y + area.height),
     width,
     height,
   };
@@ -693,9 +692,8 @@ function createShell() {
     width: 300,
     height: 340,
     ...anchor,
-    // Square corners: macOS only gives them to a window without its own frame. The page's red button closes its sticky (v2-close).
+    // No frame of macOS's (so none of its three lights): the page has its own red button (v2-close).
     frame: false,
-    roundedCorners: false,
     // The chrome's grey: what shows in window area no view has painted yet.
     backgroundColor: "#ececec",
     resizable: false,
