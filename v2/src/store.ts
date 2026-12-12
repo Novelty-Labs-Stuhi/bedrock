@@ -23,6 +23,15 @@ type Bridge = {
   show?(ws: string): Promise<void>;
   close?(ws?: string): Promise<void>;
   create?(): Promise<void>;
+  unwrap?(): Promise<void>;
+  onUnfold?(fn: () => void): void;
+  stage?(): Promise<void>;
+  unfold?(): Promise<void>;
+  bubbleGrab?(): Promise<void>;
+  bubbleLetGo?(): Promise<void>;
+  onPlay?(fn: (film: Film) => void): void;
+  filmReady?(): Promise<string | undefined>;
+  filmEnd?(): Promise<void>;
   fit?(w: number, h: number): Promise<void>;
   plan?(w: number, h: number): Promise<{ target: { x: number; y: number; width: number; height: number }; home: { x: number; y: number } }>;
   grow?(): Promise<void>;
@@ -30,6 +39,10 @@ type Bridge = {
 };
 
 /** An open sticky, as the tab strip shows it. */
+type Rect = { x: number; y: number; width: number; height: number };
+/** One fold or unfold, as the film plays it (electron/main.cjs: roll). */
+export type Film = { img: string; win: Rect; a: Rect; b: Rect; chipA: Rect; chipB: Rect; faceA: string | null; faceB: string | null; ms: number };
+
 export type Tab = { ws: string; title: string };
 
 declare global {

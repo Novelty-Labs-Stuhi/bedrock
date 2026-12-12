@@ -491,8 +491,52 @@ ipcMain.handle("v2-show", async (_e, ws) => {
   front()?.view.webContents.focus();
 });
 // A tab's × closes that sticky. The red button (no name) puts the whole window away, tabs and
-// all: the menu-bar icon brings it back as it was.
-ipcMain.handle("v2-close", (_e, ws) => (ws ? closeSticky(ws) : shell?.hide()));
+// all, folded into the floating tile; the tile (or the menu-bar icon) brings it back as it was.
+ipcMain.handle("v2-close", (_e, ws) => (ws ? closeSticky(ws) : wrap()));
+ipcMain.handle("v2-unwrap", () => unwrap());
+// The tile carried by the cursor, read off the screen (not the page, whose own window moves).
+let grab = null;
+ipcMain.handle("v2-bubble-grab", () => {
+  if (!bubble || bubble.isDestroyed()) return;
+  const [x, y] = bubble.getPosition();
+  const at = screen.getCursorScreenPoint();
+  clearInterval(grab?.timer);
+  grab = { x, y, at, moved: false };
+  grab.timer = setInterval(() => {
+    if (!bubble || bubble.isDestroyed()) return clearInterval(grab.timer);
+    const p = screen.getCursorScreenPoint();
+    const dx = p.x - grab.at.x;
+    const dy = p.y - grab.at.y;
+    if (!grab.moved && Math.hypot(dx, dy) < 4) return;
+    grab.moved = true;
+    bubble.setPosition(grab.x + dx, grab.y + dy);
+  }, 8);
+});
+ipcMain.handle("v2-bubble-let-go", () => {
+  if (!grab) return;
+  clearInterval(grab.timer);
+  const moved = grab.moved;
+  grab = null;
+  if (!moved) return unwrap();
+  drop();
+});
+// Let go, the tile glides to the nearest docking place and stays there.
+function drop() {
+  if (!bubble || bubble.isDestroyed()) return;
+  const b = bubble.getBounds();
+  const from = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  spot = dock(from);
+  remember();
+  const start = Date.now();
+  const step = () => {
+    if (!bubble || bubble.isDestroyed() || !wrapped) return;
+    const k = Math.min(1, (Date.now() - start) / 220);
+    const e = 1 - (1 - k) ** 3;
+    bubble.setPosition(Math.round(from.x + (spot.x - from.x) * e - BUBBLE / 2), Math.round(from.y + (spot.y - from.y) * e - BUBBLE / 2));
+    if (k < 1) setTimeout(step, 8);
+  };
+  step();
+}
 ipcMain.handle("v2-create", async () => {
   await foldFront();
   await create();
@@ -513,6 +557,14 @@ function toFront(ws) {
 ipcMain.handle("v2-plan", (e, w, h) => {
   const st = stateOf(e);
   if (!st || stack[0] !== st.ws) return null;
+  if (st.unfolding && spot) {
+    // Out of the tile: the graph, and the list it folds back to, both reach out from it.
+    st.home = placeFrom(spot, st.size.width, st.size.height);
+    anchor = { x: st.home.x, y: st.home.y };
+    const area = screen.getDisplayNearestPoint({ x: Math.round(spot.x), y: Math.round(spot.y) }).workArea;
+    st.target = placeFrom(spot, Math.round(Math.min(w, area.width * 0.9)), Math.round(Math.min(h, area.height * 0.9)));
+    return { target: st.target, home: { x: st.home.x, y: st.home.y } };
+  }
   st.home = frontRect();
   const area = screen.getDisplayMatching(st.home).workArea;
   const width = Math.round(Math.min(w, area.width * 0.9));
@@ -551,6 +603,273 @@ ipcMain.handle("v2-shrink", async (e, w, h) => {
   layout();
   st.folded?.();
   st.folded = null;
+});
+
+/**
+ * Three states, gone round by the one switch: put away → graph → list → put away. Put away,
+ * the window is a tile — Bedrock's mark, in a finished task's colour — docked on the screen's
+ * border wherever it was dropped. Folding, the window closes onto the tile while the switch
+ * rides from its corner into it; unfolding, the window opens out of the tile towards the
+ * screen's middle (so which way depends on where the tile sits), the switch riding down to its
+ * corner, straight into the graph.
+ *
+ * Both are played on a film: a transparent window over everything showing a picture of the
+ * page, uncovered or covered by a clip, and the switch flying — one animation on one clock,
+ * so the window's frame never has to move in step with the page. The real window is behind
+ * it, out of sight, and takes over the moment the film ends.
+ */
+let wrapped = false;
+/** A fold or an unfold playing: nothing else starts meanwhile. */
+let folding = false;
+/** The switch in the page: its size and its place from the window's bottom-right corner (style.css .flip). */
+const SWITCH = { size: 30, right: 10, bottom: 8 };
+/** The tile's window, and the tile drawn in its middle (style.css .tile). */
+const BUBBLE = 60;
+const TILE = 44;
+/** The tile's gap from the screen's edges. */
+const MARGIN = 14;
+const FOLD = 420;
+let bubble = null;
+let film = null;
+/** Where the tile is docked: its middle on screen. */
+let spot = null;
+
+const tileAt = (c) => ({ x: Math.round(c.x - TILE / 2), y: Math.round(c.y - TILE / 2), width: TILE, height: TILE });
+const switchOf = (win) => ({ x: win.x + win.width - SWITCH.right - SWITCH.size, y: win.y + win.height - SWITCH.bottom - SWITCH.size, width: SWITCH.size, height: SWITCH.size });
+/** The places a tile docks on a screen: three along each side — its two corners and its middle. */
+function spots(area) {
+  const h = TILE / 2 + MARGIN;
+  const xs = [area.x + h, area.x + area.width / 2, area.x + area.width - h];
+  const ys = [area.y + h, area.y + area.height / 2, area.y + area.height - h];
+  const out = [];
+  for (const [i, x] of xs.entries()) for (const [j, y] of ys.entries()) if (i !== 1 || j !== 1) out.push({ x: Math.round(x), y: Math.round(y) });
+  return out;
+}
+const defaultSpot = () => spots(screen.getPrimaryDisplay().workArea)[6];
+/** The tile's middle, at the nearest of its screen's docking places. */
+function dock(c) {
+  const all = spots(screen.getDisplayNearestPoint({ x: Math.round(c.x), y: Math.round(c.y) }).workArea);
+  return all.reduce((a, b) => (Math.hypot(b.x - c.x, b.y - c.y) < Math.hypot(a.x - c.x, a.y - c.y) ? b : a));
+}
+/**
+ * A window of this size opened out of the tile: the tile in the corner nearest the screen's
+ * own, the window reaching from it towards the middle.
+ */
+function placeFrom(c, width, height) {
+  const area = screen.getDisplayNearestPoint({ x: Math.round(c.x), y: Math.round(c.y) }).workArea;
+  const t = tileAt(c);
+  // In the middle of a side, the window is centred on the tile along that side.
+  const mid = (v, lo, size) => Math.abs(v - (lo + size / 2)) < 2;
+  const right = c.x > area.x + area.width / 2;
+  const below = c.y > area.y + area.height / 2;
+  const fitC = (at, size, lo, hi) => Math.round(Math.max(lo + MARGIN, Math.min(at, hi - MARGIN - size)));
+  if (mid(c.x, area.x, area.width) || mid(c.y, area.y, area.height)) {
+    const x = mid(c.x, area.x, area.width) ? c.x - width / 2 : right ? t.x + t.width - width : t.x;
+    const y = mid(c.y, area.y, area.height) ? c.y - height / 2 : below ? t.y + t.height - height : t.y;
+    return { x: fitC(x, width, area.x, area.x + area.width), y: fitC(y, height, area.y, area.y + area.height), width, height };
+  }
+  const fit = (at, size, lo, hi) => Math.round(Math.max(lo, Math.min(at, hi - size)));
+  return {
+    x: fit(right ? t.x + t.width - width : t.x, width, area.x, area.x + area.width),
+    y: fit(below ? t.y + t.height - height : t.y, height, area.y, area.y + area.height),
+    width,
+    height,
+  };
+}
+
+function floating(hash) {
+  const win = new BrowserWindow({
+    width: BUBBLE,
+    height: BUBBLE,
+    frame: false,
+    transparent: true,
+    backgroundColor: "#00000000",
+    hasShadow: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    focusable: false,
+    alwaysOnTop: true,
+    show: false,
+    webPreferences: { preload: path.join(__dirname, "preload.cjs"), backgroundThrottling: false },
+  });
+  win.setAlwaysOnTop(true, "floating");
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  const dev = process.env.VITE_DEV_SERVER_URL;
+  if (dev) win.loadURL(`${dev}#${hash}`);
+  else win.loadFile(path.join(__dirname, "..", "dist", "index.html"), { hash });
+  return win;
+}
+function makeBubble() {
+  if (bubble && !bubble.isDestroyed()) return bubble;
+  bubble = floating("bubble");
+  bubble.on("closed", () => (bubble = null));
+  return bubble;
+}
+function makeFilm() {
+  if (film && !film.isDestroyed()) return film;
+  film = floating("film");
+  film.setIgnoreMouseEvents(true);
+  film.on("closed", () => (film = null));
+  return film;
+}
+function showBubble() {
+  makeBubble().setBounds({ x: Math.round(spot.x - BUBBLE / 2), y: Math.round(spot.y - BUBBLE / 2), width: BUBBLE, height: BUBBLE });
+  bubble.showInactive();
+}
+
+/** The switch hidden (or shown again) in the page; resolves to what it showed, once that is painted. */
+const hideSwitch = (st, hide) =>
+  Promise.race([
+    st.view.webContents.executeJavaScript(
+      `(async () => { const f = document.querySelector(".flip"); f.style.visibility = ${hide ? '"hidden"' : '""'}; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return f.innerHTML; })()`,
+    ),
+    new Promise((r) => setTimeout(() => r(null), 150)),
+  ]);
+
+let filmReady = null;
+let filmEnd = null;
+ipcMain.handle("v2-film-ready", () => filmReady?.());
+ipcMain.handle("v2-film-end", () => filmEnd?.());
+
+/**
+ * Plays one fold or unfold: the page's picture inside `win`, clipped from rectangle `a` to `b`,
+ * and the switch flying from `chipA` to `chipB`, its face from `faceA` to `faceB` (null: the
+ * mark). `covered` runs once the film is up and over everything; resolves when it has played.
+ */
+async function roll({ img, win, a, b, chipA, chipB, faceA, faceB }, covered) {
+  const f = makeFilm();
+  const all = [win, a, b, chipA, chipB];
+  const pad = 40;
+  const x0 = Math.min(...all.map((r) => r.x)) - pad;
+  const y0 = Math.min(...all.map((r) => r.y)) - pad;
+  const x1 = Math.max(...all.map((r) => r.x + r.width)) + pad;
+  const y1 = Math.max(...all.map((r) => r.y + r.height)) + pad;
+  f.setOpacity(0);
+  f.setBounds({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
+  f.showInactive();
+  // Where macOS really put it: never above the menu bar, say, however far up it was asked for.
+  // Everything on the film is placed from there, so nothing on it is ever out by that much.
+  const real = f.getBounds();
+  const rel = (r) => ({ x: r.x - real.x, y: r.y - real.y, width: r.width, height: r.height });
+  const ended = new Promise((r) => (filmEnd = r));
+  // Up and painted, the film is shown; once it is over everything the window behind may change,
+  // and `covered` may hand back a second picture to swap in before anything moves.
+  filmReady = async () => {
+    filmReady = null;
+    f.setOpacity(1);
+    await new Promise((r) => setTimeout(r, 34));
+    const second = await covered();
+    return second ? second.toDataURL() : undefined;
+  };
+  f.webContents.send("v2-play", { img: img.toDataURL(), win: rel(win), a: rel(a), b: rel(b), chipA: rel(chipA), chipB: rel(chipB), faceA, faceB, ms: FOLD });
+  await ended;
+  return () => setTimeout(() => {
+    if (!f.isDestroyed()) {
+      f.setOpacity(0);
+      f.hide();
+    }
+  }, 60);
+}
+
+/** The window folds into the tile at its docked spot. */
+async function wrap() {
+  if (!shell || shell.isDestroyed() || wrapped || folding || running || !stack.length) return;
+  folding = true;
+  wrapped = true;
+  makeBubble();
+  const st = front();
+  const full = frontRect();
+  if (!spot) spot = defaultSpot();
+  const t = tileAt(spot);
+  // The window as it is, switch and all, goes up on the film; under it the switch is hidden
+  // and the window pictured again, so nothing blinks; then the window behind is put away.
+  const faceA = await st.view.webContents.executeJavaScript(`document.querySelector(".flip").innerHTML`).catch(() => null);
+  const img = await st.view.webContents.capturePage();
+  const done = await roll({ img, win: full, a: full, b: t, chipA: switchOf(full), chipB: t, faceA, faceB: null }, async () => {
+    await hideSwitch(st, true);
+    const bare = await st.view.webContents.capturePage();
+    shell.hide();
+    return bare;
+  });
+  showBubble();
+  done();
+  hideSwitch(st, false);
+  folding = false;
+  remember();
+}
+
+/** The window opens out of the tile: a graph straight into the graph, from the list via the page (v2-unfold). */
+async function unwrap() {
+  if (!wrapped || folding || !shell || shell.isDestroyed() || !stack.length) return;
+  folding = true;
+  wrapped = false;
+  const st = front();
+  if (bubble && !bubble.isDestroyed()) {
+    const b = bubble.getBounds();
+    spot = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  }
+  if (!spot) spot = defaultSpot();
+  if (st.wide && st.rect) {
+    st.rect = placeFrom(spot, st.rect.width, st.rect.height);
+    if (st.home) {
+      st.home = placeFrom(spot, st.home.width, st.home.height);
+      anchor = { x: st.home.x, y: st.home.y };
+    }
+    await reveal(st, st.rect);
+    folding = false;
+    return;
+  }
+  // Put away from the list: the page lays the graph out first, out of sight (v2-plan,
+  // v2-stage), then asks for the film (v2-unfold).
+  st.unfolding = true;
+  st.view.webContents.send("v2-unfold");
+  setTimeout(() => {
+    // The page never asked (still loading, say): it opens as it is.
+    if (st.unfolding) {
+      st.unfolding = false;
+      reveal(st, frontRect()).then(() => (folding = false));
+    }
+  }, 4000);
+}
+
+/** The page laid out in place at `full`, out of sight; then the film opens it out of the tile. */
+async function reveal(st, full) {
+  const t = tileAt(spot);
+  shell.setOpacity(0);
+  setWin(full);
+  st.view.setBounds({ x: 0, y: 0, width: full.width, height: full.height });
+  shell.showInactive();
+  const faceB = await hideSwitch(st, true);
+  await new Promise((r) => setTimeout(r, 30));
+  const img = await st.view.webContents.capturePage();
+  const done = await roll({ img, win: full, a: t, b: full, chipA: t, chipB: switchOf(full), faceA: null, faceB }, () => bubble?.hide());
+  await hideSwitch(st, false);
+  shell.setOpacity(1);
+  shell.show();
+  app.focus({ steal: true });
+  done();
+  apply();
+  remember();
+  front()?.view.webContents.focus();
+}
+
+// The graph laid out at the size it opens to, while the window is still put away.
+ipcMain.handle("v2-stage", (e) => {
+  const st = stateOf(e);
+  if (st?.target) st.view.setBounds({ x: 0, y: 0, width: st.target.width, height: st.target.height });
+});
+ipcMain.handle("v2-unfold", async (e) => {
+  const st = stateOf(e);
+  if (!st?.unfolding || !st.target || !shell || shell.isDestroyed()) return;
+  st.unfolding = false;
+  st.wide = true;
+  st.rect = { ...st.target };
+  await reveal(st, st.rect);
+  shell.setResizable(true);
+  folding = false;
 });
 
 /**
@@ -594,12 +913,13 @@ function trayIcon() {
   return image;
 }
 
-const remember = () => write(OPEN, JSON.stringify({ stack, anchor, tabs: [...open.keys()] }));
+const remember = () => write(OPEN, JSON.stringify({ stack, anchor, tile: spot, tabs: [...open.keys()] }));
 
 /** Brings a workspace forward, opening it in a new tab if it isn't open. */
 function show(ws) {
   if (open.has(ws)) toFront(ws);
   else createView(ws);
+  if (wrapped) return void unwrap();
   // Folded away by the yellow light: the menu-bar list brings it back.
   if (shell?.isMinimized()) shell.restore();
   shell?.show();
@@ -632,6 +952,7 @@ ipcMain.handle("v2-settings", () => settings());
 ipcMain.handle("v2-set-settings", async (_e, next) => {
   const s = { bg: hex(next?.bg, DEFAULTS.bg), node: hex(next?.node, DEFAULTS.node) };
   for (const st of byContents.values()) st.view.webContents.send("v2-settings", s);
+  for (const w of [bubble, film]) if (w && !w.isDestroyed()) w.webContents.send("v2-settings", s);
   await write(SETTINGS, JSON.stringify(s, null, 2));
 });
 
@@ -739,6 +1060,8 @@ function closeSticky(ws) {
   if (!stack.length) {
     shell.destroy();
     shell = null;
+    wrapped = false;
+    bubble?.hide();
     return;
   }
   // Closed while open as a graph: the next one comes back as a card, where this one's was.
@@ -765,7 +1088,7 @@ function createView(ws, top = true) {
   layout();
   tabs();
   view.webContents.once("did-finish-load", () => {
-    if (shell && !shell.isVisible()) shell.show();
+    if (shell && !shell.isVisible() && !wrapped) shell.show();
     if (stack[0] === ws) view.webContents.focus();
   });
   const dev = process.env.VITE_DEV_SERVER_URL;
@@ -777,18 +1100,21 @@ app.on("before-quit", () => (quitting = true));
 // Every sticky closed is not a quit: the menu-bar icon stays.
 app.on("window-all-closed", () => {});
 
-// One Bedrock at a time: opening it again brings the window forward.
+// One Bedrock at a time. Opening it again (from Spotlight, say) is the tile's switch: put away,
+// the window unfolds; open, it is put away.
 if (!app.requestSingleInstanceLock()) app.exit(0);
 app.on("second-instance", () => {
   if (!open.size) return show("sticky");
-  shell.show();
-  shell.focus();
-  app.focus({ steal: true });
+  if (wrapped) return void unwrap();
+  wrap();
 });
 
 app.whenReady().then(async () => {
   app.dock?.hide();
   createTray();
+  // Loaded now, so they are drawn the moment the window first folds.
+  makeBubble();
+  makeFilm();
   let last = [];
   let order = [];
   try {
@@ -796,6 +1122,8 @@ app.whenReady().then(async () => {
     // Older files hold just the list of open workspaces.
     last = Array.isArray(saved) ? saved : saved.stack || [];
     if (saved.anchor) anchor = saved.anchor;
+    // Docked again at launch: an older spot, or a screen that changed, lands on a docking place.
+    if (saved.tile) spot = dock(saved.tile);
     order = saved.tabs || [];
   } catch {
     /* unreadable: start with the first sticky */

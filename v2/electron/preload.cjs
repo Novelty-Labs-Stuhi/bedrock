@@ -25,4 +25,13 @@ contextBridge.exposeInMainWorld("v2", {
   show: (ws) => ipcRenderer.invoke("v2-show", ws),
   close: (ws) => ipcRenderer.invoke("v2-close", ws),
   create: () => ipcRenderer.invoke("v2-create"),
+  onUnfold: (fn) => ipcRenderer.on("v2-unfold", () => fn()),
+  stage: () => ipcRenderer.invoke("v2-stage"),
+  unfold: () => ipcRenderer.invoke("v2-unfold"),
+  unwrap: () => ipcRenderer.invoke("v2-unwrap"),
+  bubbleGrab: () => ipcRenderer.invoke("v2-bubble-grab"),
+  bubbleLetGo: () => ipcRenderer.invoke("v2-bubble-let-go"),
+  onPlay: (fn) => ipcRenderer.on("v2-play", (_e, film) => fn(film)),
+  filmReady: () => ipcRenderer.invoke("v2-film-ready"),
+  filmEnd: () => ipcRenderer.invoke("v2-film-end"),
 });

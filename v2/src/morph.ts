@@ -11,7 +11,7 @@
 import type { Core, LayoutOptions, NodeCollection, NodeSingular } from "cytoscape";
 import { spot, type Graph, type Ring } from "./graph";
 import { ROW, SIDE, type Sticky } from "./sticky";
-import { edges, type Doc, type Layout, type Links, type Point, type Task } from "./model";
+import { edges, key, type Doc, type Layout, type Links, type Point, type Task } from "./model";
 
 /** Must match the window's own animation in electron/main.cjs. */
 export const DURATION = 460;
@@ -169,6 +169,46 @@ export async function toGraph(
   });
   sticky.card.classList.add("gone");
   freeMesh(root, cy);
+}
+
+/** The graph at once, open in a window of `view`'s size: out of the tile, before the window opens round it. */
+export async function openGraph(
+  root: HTMLElement,
+  sticky: Sticky,
+  graph: Graph,
+  doc: Doc,
+  layout: Layout,
+  links: Links,
+  ring: (t: Task) => Ring,
+  view: Bounds,
+) {
+  const { cy } = graph;
+  cy.resize();
+  cy.viewport({ zoom: 1, pan: { x: 0, y: 0 } });
+  // Everything straight to how it ends — no box growing, nothing fading — so the picture the
+  // film opens is the window exactly as it will be.
+  root.classList.add("still");
+  graph.fold(true);
+  graph.sync(doc, edges(doc.tasks, links), (t) => layout[key(t.text)], ring);
+  const tasks = cy.nodes(".task") as NodeCollection;
+  tasks.style("transition-duration", 0);
+  graph.fold(false);
+  const targets = spread(tasks, await destinations(cy, tasks, layout));
+  const top = cy.container()!.getBoundingClientRect().top;
+  const v1 = framing([...targets.values()], view.width, view.height - top);
+  cy.batch(() => {
+    cy.edges().style("opacity", 1);
+    cy.viewport(v1);
+    targets.forEach((p, id) => cy.getElementById(id).position({ ...p }));
+  });
+  pinMesh(root);
+  root.classList.add("graph");
+  sticky.card.classList.add("bare", "nodots", "gone");
+  freeMesh(root, cy);
+  return () => {
+    tasks.removeStyle("transition-duration");
+    root.classList.remove("still");
+  };
 }
 
 export async function toSticky(root: HTMLElement, sticky: Sticky, graph: Graph, home: Point, shrink: () => Promise<unknown>) {

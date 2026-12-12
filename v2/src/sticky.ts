@@ -1,11 +1,12 @@
 // The sticky: under the window's title bar, a strip of tabs, one per open sticky; then the
 // card: the one checklist, each task a row with a grey line under it, and a foot with `task`
-// and the folder. One square button in the window's bottom right corner switches between
-// the list and the graph. Rows are dragged to reorder them. Each row's square box is drawn
+// and the folder. One tile in the window's bottom right corner goes round the three
+// states: put away, graph, list. Rows are dragged to reorder them. Each row's square box is drawn
 // like a graph node folded small, so in the morph the box simply becomes the node.
 import type { How } from "./graph";
 import type { Doc, Point, Task } from "./model";
 import type { Tab } from "./store";
+import { LOGO } from "./bubble";
 
 type Actions = {
   toggle(id: string): void;
@@ -53,8 +54,8 @@ export class Sticky {
     close.title = "Close";
     close.addEventListener("click", () => window.v2?.close?.());
     header.append(close);
-    // The switch: one square in the window's bottom right corner, on the card's foot in the
-    // list and in the graph's corner, drawn as where it goes.
+    // The switch: one tile, a finished task's colour, in the window's bottom right corner, the way round three states —
+    // put away (the floating tile) → graph → list → put away — drawn as where it goes next.
     this.flip = el("button", "flip");
     this.flip.addEventListener("click", () => this.on.flip());
     this.setMode("sticky");
@@ -88,10 +89,10 @@ export class Sticky {
     this.folder.replaceChildren(folderIcon(), name);
   }
 
-  /** The view in use: the switch shows the other one, where it goes. */
+  /** The view in use: the switch shows where it goes next — from the list, away into the tile; from the graph, the list. */
   setMode(mode: Mode): void {
-    this.flip.title = mode === "sticky" ? "Graph" : "List";
-    this.flip.innerHTML = mode === "sticky" ? GRAPH_ICON : LIST_ICON;
+    this.flip.title = mode === "sticky" ? "Put away" : "List";
+    this.flip.innerHTML = mode === "sticky" ? LOGO : LIST_ICON;
   }
 
   /** The open stickies as tabs, this one's selected; a click shows another, × closes one, + makes a new one. */
@@ -321,15 +322,10 @@ function folderIcon(): SVGSVGElement {
   return svg;
 }
 
-// The app's mark without its tile: the graph, in the switch's colour.
-const GRAPH_ICON =
-  `<svg viewBox="250 250 524 524" aria-hidden="true"><path d="M298 298L472 442L726 372M472 442L298 610M472 442L683 646L458 726" stroke="currentColor" stroke-width="34" fill="none"/>` +
-  `<g fill="currentColor"><circle cx="298" cy="298" r="48"/><circle cx="472" cy="442" r="90"/><circle cx="726" cy="372" r="48"/>` +
-  `<circle cx="298" cy="610" r="48"/><circle cx="683" cy="646" r="90"/><circle cx="458" cy="726" r="48"/></g></svg>`;
-
-// A to-do list: square boxes like the sticky's rows, each with its line.
+// A to-do list: a tile like Bedrock's, with three white dots and their lines on it.
 const LIST_ICON =
-  `<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2">` +
-  `<path d="M1.5 2h3v3h-3zM1.5 6.5h3v3h-3zM1.5 11h3v3h-3zM7 3.5h7.5M7 8h7.5M7 12.5h7.5"/></svg>`;
+  `<svg viewBox="122 122 256 256" aria-hidden="true"><rect x="122" y="122" width="256" height="256" rx="57" fill="currentColor"/>` +
+  `<g fill="#fff"><circle cx="173" cy="182" r="13"/><circle cx="173" cy="249" r="13"/><circle cx="173" cy="317" r="13"/></g>` +
+  `<path d="M217 182H336M217 249H336M217 317H336" stroke="#fff" stroke-width="15" stroke-linecap="round"/></svg>`;
 
 const PLUS_ICON = `<svg viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 1.5v9M1.5 6h9"/></svg>`;

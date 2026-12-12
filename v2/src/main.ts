@@ -2,9 +2,10 @@ import "./style.css";
 import { Graph } from "./graph";
 import { NO_SESSION, edges, key, newId, sessionOf, type Doc, type Layout, type Links, type Point, type Sessions, type Task } from "./model";
 import type { How, Ring } from "./graph";
-import { at, toGraph, toSticky } from "./morph";
+import { bubblePage, filmPage } from "./bubble";
+import { at, openGraph, toGraph, toSticky } from "./morph";
 import { DEFAULTS, paint, settingsPage } from "./settings";
-import { Sticky } from "./sticky";
+import { SIDE, Sticky } from "./sticky";
 import { createStore, type Choice } from "./store";
 import { ICONS, type Slice } from "./wheel";
 
@@ -210,8 +211,8 @@ async function start() {
     },
     /** A task made under another on the sticky: right below it (after its children), linked parent → child. */
     menu: (id: string) => terminal.menu(id),
-    /** The switch in the corner: to the other view. */
-    flip: () => void go(mode === "sticky" ? "graph" : "sticky"),
+    /** The switch in the corner, the way round: graph → list → put away (the tile opens to the graph). */
+    flip: () => void (mode === "graph" ? go("sticky") : window.v2?.close?.()),
     /** The sticky's name: its file's heading, which is also what the menu-bar list shows. */
     retitle(title: string) {
       doc.title = title;
@@ -346,6 +347,25 @@ async function start() {
   };
 
   window.v2?.onMode?.(go);
+  // Out of the tile straight into the graph: laid out out of sight at the size it opens to,
+  // then the window opens round it while the switch rides down to its corner.
+  window.v2?.onUnfold?.(async () => {
+    if (busy || mode === "graph") return;
+    busy = true;
+    mode = "graph";
+    sticky.setMode("graph");
+    root.classList.add("wide");
+    const p = await window.v2?.plan?.(SIDE, SIDE);
+    if (p) {
+      home = p.home;
+      await window.v2?.stage?.();
+      const settle = await openGraph(root, sticky, graph, doc, layout, links, ring, p.target);
+      await window.v2?.unfold?.();
+      settle();
+      remember();
+    }
+    busy = false;
+  });
   // The tab strip: every open sticky, as the main process lists them; alone in a browser, just this one.
   sticky.setTabs([{ ws: "", title: doc.title || "sticky" }], "");
   window.v2?.onTabs?.((list, me) => sticky.setTabs(list, me));
@@ -359,4 +379,6 @@ async function start() {
 }
 
 if (location.hash === "#settings") settingsPage(document.getElementById("app")!);
+else if (location.hash === "#bubble") bubblePage(document.getElementById("app")!);
+else if (location.hash === "#film") filmPage(document.getElementById("app")!);
 else start();
