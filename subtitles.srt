@@ -1,0 +1,35 @@
+1
+00:00:00,000 --> 00:00:05,000
+Start by right-clicking on the canvas. Here you can create folders or notes.
+
+2
+00:00:05,000 --> 00:00:10,000
+Right-click on a node to see the context menu. Let's create a Claude session.
+
+3
+00:00:10,000 --> 00:00:16,000
+The session opens in a terminal window where you can type your command.
+
+4
+00:00:16,000 --> 00:00:23,000
+Next, let's link to a Gemini chat. Enter your query in the prompt bar.
+
+5
+00:00:23,000 --> 00:00:29,000
+You can easily link a file to a node. Here we link a PDF document.
+
+6
+00:00:29,000 --> 00:00:34,000
+You can also link to a folder. Let's link to the 'bedrock logo inspo' folder.
+
+7
+00:00:34,000 --> 00:00:39,000
+Linking a webpage is simple too. Just paste the URL.
+
+8
+00:00:39,000 --> 00:00:46,000
+In large projects, you can manage multiple conversations and connections.
+
+9
+00:00:46,000 --> 00:00:51,000
+You can write and review long notes directly within the interface.
