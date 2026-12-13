@@ -14,9 +14,9 @@ async function start() {
   const store = createStore();
   // The colours from Settings, on the page before anything is drawn in them.
   let nodeColor = NO_SESSION;
-  const colours = { ...DEFAULTS, ...(await window.v2?.settings?.()) };
-  nodeColor = colours.node;
-  paint(colours);
+  let look = { ...DEFAULTS, ...(await window.v2?.settings?.()) };
+  nodeColor = look.node;
+  paint(look);
   const loaded = await store.load();
   const doc: Doc = loaded.doc;
   let layout: Layout = loaded.layout;
@@ -211,8 +211,8 @@ async function start() {
     },
     /** A task made under another on the sticky: right below it (after its children), linked parent → child. */
     menu: (id: string) => terminal.menu(id),
-    /** The switch in the corner, the way round: graph → list → put away (the tile opens to the graph). */
-    flip: () => void (mode === "graph" ? go("sticky") : window.v2?.close?.()),
+    /** The switch in the corner: the graph put away into the tile (no list for now; the tile opens the graph). */
+    flip: () => void window.v2?.close?.(),
     /** The sticky's name: its file's heading, which is also what the menu-bar list shows. */
     retitle(title: string) {
       doc.title = title;
@@ -301,10 +301,12 @@ async function start() {
   });
   measure();
   sticky.render(doc, edges(doc.tasks, links), dotRing);
+  graph.setLook(look);
   window.v2?.onSettings?.((s) => {
+    look = s;
     nodeColor = s.node;
     paint(s);
-    graph.restyle();
+    graph.setLook(s);
     repaint();
   });
 
@@ -370,12 +372,6 @@ async function start() {
   sticky.setTabs([{ ws: "", title: doc.title || "sticky" }], "");
   window.v2?.onTabs?.((list, me) => sticky.setTabs(list, me));
   window.v2?.tabs?.().then(([list, me]) => sticky.setTabs(list, me));
-  document.addEventListener("keydown", (e) => {
-    const t = e.target as HTMLElement;
-    if (e.key !== "Tab" || t.isContentEditable || t.tagName === "INPUT") return;
-    e.preventDefault();
-    go(mode === "sticky" ? "graph" : "sticky");
-  });
 }
 
 if (location.hash === "#settings") settingsPage(document.getElementById("app")!);

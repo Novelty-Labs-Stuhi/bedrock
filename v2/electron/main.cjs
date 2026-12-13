@@ -366,6 +366,7 @@ const front = () => open.get(stack[0]);
 function frontRect() {
   const top = front();
   if (top.wide && top.rect) return top.rect;
+  if (top.unfolding?.rect) return top.unfolding.rect;
   if (!anchor) anchor = defaultAnchor();
   const area = screen.getDisplayNearestPoint(anchor).workArea;
   const x = Math.max(area.x, Math.min(anchor.x, area.x + area.width - top.size.width));
@@ -405,7 +406,9 @@ function layout() {
   for (const st of open.values()) {
     if (st === top) continue;
     st.view.setVisible(false);
-    st.view.setBounds({ x: 0, y: 0, ...st.size });
+    // One being laid out as a graph out of sight keeps the size it is laid out at.
+    if (st.unfolding) continue;
+    st.view.setBounds({ x: 0, y: 0, ...(st.wide && st.rect ? { width: st.rect.width, height: st.rect.height } : st.size) });
   }
   top.view.setVisible(true);
   if (shown !== top) {
@@ -467,29 +470,41 @@ ipcMain.handle("v2-fit", (e, w, h) => {
 ipcMain.handle("v2-tabs", async (e) => {
   const st = stateOf(e);
   if (st?.origin) e.sender.send("v2-origin", st.origin);
+  if (st) {
+    st.ready = true;
+    // A graph asked for before the page could hear it.
+    if (st.unfolding) e.sender.send("v2-unfold");
+  }
   return [await tabs(), st?.ws];
 });
 
-/** A front sticky open as a graph folds back into its card first. */
-async function foldFront() {
+/**
+ * There is no list for now: a sticky is only ever a graph, or put away. One not open as a
+ * graph yet is laid out as one by its page, out of sight — opening out of the tile on the
+ * film, or at `rect` in place of the front one (a tab clicked, a new sticky, one closed) —
+ * and `then` runs once it is.
+ */
+function openGraph(st, { rect = null, film = false, then = null } = {}) {
+  st.unfolding = { rect, film, then };
+  if (st.ready) st.view.webContents.send("v2-unfold");
+}
+
+/** A sticky to the front, as a graph where the front one's graph is. */
+function bringForward(ws) {
+  const st = open.get(ws);
   const top = front();
-  if (!top?.wide) return;
-  // (A graph still opening can't fold yet: then it just waits a moment and the tab changes anyway.)
-  const back = new Promise((r) => {
-    top.folded = r;
-    setTimeout(r, 1500);
-  });
-  top.view.webContents.send("v2-mode", "sticky");
-  await back;
+  if (!st || st === top) return;
+  const focus = () => front()?.view.webContents.focus();
+  if (st.wide || !top?.wide || !top.rect) {
+    if (st.wide && top?.rect) st.rect = { ...top.rect };
+    toFront(ws);
+    return focus();
+  }
+  openGraph(st, { rect: { ...top.rect }, then: () => (toFront(ws), focus()) });
 }
 
 // A click on a tab, its ×, and the + at the strip's end.
-ipcMain.handle("v2-show", async (_e, ws) => {
-  if (!open.has(ws) || stack[0] === ws) return;
-  await foldFront();
-  toFront(ws);
-  front()?.view.webContents.focus();
-});
+ipcMain.handle("v2-show", (_e, ws) => bringForward(ws));
 // A tab's × closes that sticky. The red button (no name) puts the whole window away, tabs and
 // all, folded into the floating tile; the tile (or the menu-bar icon) brings it back as it was.
 ipcMain.handle("v2-close", (_e, ws) => (ws ? closeSticky(ws) : wrap()));
@@ -537,14 +552,11 @@ function drop() {
   };
   step();
 }
-ipcMain.handle("v2-create", async () => {
-  await foldFront();
-  await create();
-});
+ipcMain.handle("v2-create", () => create());
 
 /** A sticky to the front: its tab selected. */
 function toFront(ws) {
-  if (stack[0] === ws || front()?.wide) return;
+  if (stack[0] === ws) return;
   stack = [ws, ...stack.filter((w) => w !== ws)];
   remember();
   layout();
@@ -556,7 +568,12 @@ function toFront(ws) {
  */
 ipcMain.handle("v2-plan", (e, w, h) => {
   const st = stateOf(e);
-  if (!st || stack[0] !== st.ws) return null;
+  if (!st || (stack[0] !== st.ws && !st.unfolding)) return null;
+  if (st.unfolding?.rect) {
+    st.target = { ...st.unfolding.rect };
+    st.home = { ...st.target };
+    return { target: st.target, home: { x: st.home.x, y: st.home.y } };
+  }
   if (st.unfolding && spot) {
     // Out of the tile: the graph, and the list it folds back to, both reach out from it.
     st.home = placeFrom(spot, st.size.width, st.size.height);
@@ -606,7 +623,7 @@ ipcMain.handle("v2-shrink", async (e, w, h) => {
 });
 
 /**
- * Three states, gone round by the one switch: put away → graph → list → put away. Put away,
+ * Two states for now, gone between by the one switch: the graph, and put away. Put away,
  * the window is a tile — Bedrock's mark, in a finished task's colour — docked on the screen's
  * border wherever it was dropped. Folding, the window closes onto the tile while the switch
  * rides from its corner into it; unfolding, the window opens out of the tile towards the
@@ -622,7 +639,7 @@ let wrapped = false;
 /** A fold or an unfold playing: nothing else starts meanwhile. */
 let folding = false;
 /** The switch in the page: its size and its place from the window's bottom-right corner (style.css .flip). */
-const SWITCH = { size: 30, right: 10, bottom: 8 };
+const SWITCH = { size: 44, right: 12, bottom: 12 };
 /** The tile's window, and the tile drawn in its middle (style.css .tile). */
 const BUBBLE = 60;
 const TILE = 44;
@@ -822,10 +839,9 @@ async function unwrap() {
     folding = false;
     return;
   }
-  // Put away from the list: the page lays the graph out first, out of sight (v2-plan,
-  // v2-stage), then asks for the film (v2-unfold).
-  st.unfolding = true;
-  st.view.webContents.send("v2-unfold");
+  // Not open as a graph yet: the page lays it out first, out of sight (v2-plan, v2-stage),
+  // then asks for the film (v2-unfold).
+  openGraph(st, { film: true });
   setTimeout(() => {
     // The page never asked (still loading, say): it opens as it is.
     if (st.unfolding) {
@@ -863,13 +879,17 @@ ipcMain.handle("v2-stage", (e) => {
 });
 ipcMain.handle("v2-unfold", async (e) => {
   const st = stateOf(e);
-  if (!st?.unfolding || !st.target || !shell || shell.isDestroyed()) return;
-  st.unfolding = false;
+  const u = st?.unfolding;
+  if (!u || !st.target || !shell || shell.isDestroyed()) return;
+  st.unfolding = null;
   st.wide = true;
   st.rect = { ...st.target };
-  await reveal(st, st.rect);
+  if (u.film) {
+    await reveal(st, st.rect);
+    folding = false;
+  } else layout();
+  u.then?.();
   shell.setResizable(true);
-  folding = false;
 });
 
 /**
@@ -917,7 +937,15 @@ const remember = () => write(OPEN, JSON.stringify({ stack, anchor, tile: spot, t
 
 /** Brings a workspace forward, opening it in a new tab if it isn't open. */
 function show(ws) {
-  if (open.has(ws)) toFront(ws);
+  // Nothing open: the first one opens out of the tile's place, as a graph.
+  if (!open.size) {
+    createView(ws);
+    wrapped = false;
+    folding = true;
+    if (!spot) spot = defaultSpot();
+    return openGraph(front(), { film: true });
+  }
+  if (open.has(ws)) bringForward(ws);
   else createView(ws);
   if (wrapped) return void unwrap();
   // Folded away by the yellow light: the menu-bar list brings it back.
@@ -937,20 +965,32 @@ async function create() {
   show(ws);
 }
 
-// Settings: the colours every sticky is drawn in, one file for them all.
+// Settings: how every sticky is drawn, one file for them all.
 const SETTINGS = path.join(NOTES, "settings.json");
-const DEFAULTS = { bg: "#f5f5f4", node: "#9a9a9e" };
+const DEFAULTS = { look: "flat", bg: "#101113", node: "#e9e5da", shape: "round", name: "inside", pattern: "none", solid: "open" };
 const hex = (v, d) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v : d);
+const oneOf = (v, list, d) => (list.includes(v) ? v : d);
+/** Only what Settings can hold; anything else falls back to its default. */
+const clean = (o = {}) => ({
+  look: oneOf(o.look, ["flat", "smooth", "classic"], DEFAULTS.look),
+  // Settings saved before this was one: done tasks solid, as they were then drawn.
+  solid: oneOf(o.solid, ["done", "open"], o.look ? "done" : DEFAULTS.solid),
+  bg: hex(o.bg, DEFAULTS.bg),
+  node: hex(o.node, DEFAULTS.node),
+  shape: oneOf(o.shape, ["box", "round", "pill", "dot"], DEFAULTS.shape),
+  name: oneOf(o.name, ["inside", "below", "hover"], DEFAULTS.name),
+  pattern: oneOf(o.pattern, ["mesh", "dots", "ruled", "none"], DEFAULTS.pattern),
+});
 async function settings() {
   let saved = {};
   try {
     saved = JSON.parse((await read(SETTINGS)) || "{}");
   } catch {}
-  return { bg: hex(saved.bg, DEFAULTS.bg), node: hex(saved.node, DEFAULTS.node) };
+  return clean(saved);
 }
 ipcMain.handle("v2-settings", () => settings());
 ipcMain.handle("v2-set-settings", async (_e, next) => {
-  const s = { bg: hex(next?.bg, DEFAULTS.bg), node: hex(next?.node, DEFAULTS.node) };
+  const s = clean(next);
   for (const st of byContents.values()) st.view.webContents.send("v2-settings", s);
   for (const w of [bubble, film]) if (w && !w.isDestroyed()) w.webContents.send("v2-settings", s);
   await write(SETTINGS, JSON.stringify(s, null, 2));
@@ -959,17 +999,26 @@ ipcMain.handle("v2-set-settings", async (_e, next) => {
 let settingsWin = null;
 /** The settings window: the same page, opened on its settings. */
 function openSettings() {
-  if (settingsWin) return settingsWin.focus();
+  if (settingsWin) {
+    app.focus({ steal: true });
+    return settingsWin.focus();
+  }
   settingsWin = new BrowserWindow({
-    width: 240,
-    height: 118,
+    width: 400,
+    height: 690,
+    useContentSize: true,
     title: "Settings",
     resizable: false,
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
-    backgroundColor: "#ffffff",
+    show: false,
+    backgroundColor: "#f2f2f4",
     webPreferences: { preload: path.join(__dirname, "preload.cjs") },
+  });
+  settingsWin.once("ready-to-show", () => {
+    app.focus({ steal: true });
+    settingsWin.show();
   });
   settingsWin.on("closed", () => (settingsWin = null));
   const dev = process.env.VITE_DEV_SERVER_URL;
@@ -1013,8 +1062,11 @@ function createShell() {
     width: 300,
     height: 340,
     ...anchor,
-    // No frame of macOS's (so none of its three lights): the page has its own red button (v2-close).
-    frame: false,
+    // macOS's own title bar, hidden so the page draws under it: its lights in the page's top
+    // bar beside the front sticky's name, the tabs in a row under it. Yellow and green stay grey (it neither minimises nor goes full screen).
+    titleBarStyle: "hidden",
+    trafficLightPosition: { x: 14, y: 11 },
+    minimizable: false,
     // The chrome's grey: what shows in window area no view has painted yet.
     backgroundColor: "#ececec",
     resizable: false,
@@ -1037,11 +1089,11 @@ function createShell() {
   shell.on("move", moved);
   shell.on("resize", moved);
   shell.on("focus", () => front()?.view.webContents.focus());
-  // The red light closes the front sticky, not the others.
+  // The red light puts the whole window away into the tile; a tab's × closes one sticky.
   shell.on("close", (e) => {
     if (quitting) return;
     e.preventDefault();
-    if (stack.length) closeSticky(stack[0]);
+    if (stack.length) wrap();
   });
 }
 
@@ -1064,8 +1116,12 @@ function closeSticky(ws) {
     bubble?.hide();
     return;
   }
-  // Closed while open as a graph: the next one comes back as a card, where this one's was.
-  if (wasFront && st.wide) shell.setResizable(false);
+  // Closed while open as a graph: the next one opens as a graph where this one's was.
+  const next = front();
+  if (wasFront && st.wide && st.rect) {
+    if (next.wide) next.rect = { ...st.rect };
+    else openGraph(next, { rect: { ...st.rect } });
+  }
   layout();
   tabs();
   front()?.view.webContents.focus();
@@ -1080,15 +1136,17 @@ function createView(ws, top = true) {
   const st = { ws, view, id, wide: false, target: null, home: null, size: { width: 300, height: 340 } };
   open.set(ws, st);
   byContents.set(id, st);
-  // A sticky added while the front one is a graph waits behind it.
-  stack = top && !front()?.wide ? [ws, ...stack.filter((w) => w !== ws)] : [...stack.filter((w) => w !== ws), ws];
+  // A sticky added while the front one is a graph waits behind it, laid out as a graph, then comes forward.
+  const lead = front();
+  stack = top && !lead?.wide ? [ws, ...stack.filter((w) => w !== ws)] : [...stack.filter((w) => w !== ws), ws];
+  if (top && lead?.wide && lead.rect) openGraph(st, { rect: { ...lead.rect }, then: () => (toFront(ws), front()?.view.webContents.focus()) });
   remember();
   shell.contentView.addChildView(view);
   shown = null;
   layout();
   tabs();
   view.webContents.once("did-finish-load", () => {
-    if (shell && !shell.isVisible() && !wrapped) shell.show();
+    if (shell && !shell.isVisible() && !wrapped && !st.unfolding) shell.show();
     if (stack[0] === ws) view.webContents.focus();
   });
   const dev = process.env.VITE_DEV_SERVER_URL;
@@ -1128,6 +1186,9 @@ app.whenReady().then(async () => {
   } catch {
     /* unreadable: start with the first sticky */
   }
+  // It starts put away: the tile, which opens the graph.
+  wrapped = true;
+  if (!spot) spot = defaultSpot();
   const there = new Set((await workspaces()).map((w) => w.ws));
   const reopen = last.filter((ws) => there.has(ws));
   // The tabs in the order they stood in, and the one that was in front in front again.
@@ -1138,4 +1199,5 @@ app.whenReady().then(async () => {
     remember();
     layout();
   }
+  showBubble();
 });

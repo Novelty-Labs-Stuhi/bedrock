@@ -36,8 +36,14 @@ const lay = (): void => {
   const p = cy.pan();
   h.style.backgroundSize = `100% ${unit * z}px`;
   h.style.backgroundPosition = `0 ${p.y + z * o.y}px`;
-  v.style.backgroundSize = `${unit * z}px 100%`;
-  v.style.backgroundPosition = `${p.x + z * o.x}px 0`;
+  // A dot sits in the middle of its tile (a whole dot, never one cut by the tile's edge), so
+  // with dots on the tiles start half a square earlier to keep the dots on the crossings.
+  const t = unit * z;
+  const shift = `${t / 2}px * var(--dots, 0)`;
+  v.style.backgroundSize = `${t}px ${t}px`;
+  // Dots are part of the graph: they grow and shrink with it, like the boxes.
+  v.style.setProperty("--z", String(z));
+  v.style.backgroundPosition = `calc(${p.x + z * o.x}px - ${shift}) calc(${p.y + z * o.y}px - ${shift})`;
 };
 let listening = false;
 const lines = (root: HTMLElement) => ({ h: root.querySelector<HTMLElement>(".mesh .h")!, v: root.querySelector<HTMLElement>(".mesh .v")! });
@@ -47,6 +53,7 @@ function pinMesh(root: HTMLElement): void {
   ground = null;
   const { h, v } = lines(root);
   for (const e of [h, v]) e.style.backgroundSize = e.style.backgroundPosition = "";
+  v.style.removeProperty("--z");
 }
 
 /** The mesh, exactly where it stands, handed to the graph: from here it pans and zooms with the boxes. */

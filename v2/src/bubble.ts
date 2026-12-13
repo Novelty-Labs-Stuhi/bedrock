@@ -8,8 +8,8 @@ import type { Film } from "./store";
 export const LOGO =
   `<svg viewBox="100 100 824 824" aria-hidden="true">` +
   `<rect x="100" y="100" width="824" height="824" rx="185" fill="currentColor"/>` +
-  `<g transform="translate(413 413) scale(0.5)"><path d="M298 298L472 442L726 372M472 442L298 610M472 442L683 646L458 726" stroke="#fff" stroke-width="26" fill="none"/>` +
-  `<g fill="#fff"><circle cx="298" cy="298" r="48"/><circle cx="472" cy="442" r="90"/><circle cx="726" cy="372" r="48"/>` +
+  `<g transform="translate(413 413) scale(0.5)"><path d="M298 298L472 442L726 372M472 442L298 610M472 442L683 646L458 726" style="stroke:var(--mark,#fff)" stroke-width="26" fill="none"/>` +
+  `<g style="fill:var(--mark,#fff)"><circle cx="298" cy="298" r="48"/><circle cx="472" cy="442" r="90"/><circle cx="726" cy="372" r="48"/>` +
   `<circle cx="298" cy="610" r="48"/><circle cx="683" cy="646" r="90"/><circle cx="458" cy="726" r="48"/></g></g></svg>`;
 
 export async function bubblePage(root: HTMLElement): Promise<void> {

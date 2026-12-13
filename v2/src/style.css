@@ -15,8 +15,9 @@
   --tab: #b9c7d3;
   --strip: #dedede;
   --accent: #3b7dd8;
-  /* The top bar and the tab strip: everything else sits under them. */
-  --top: 56px;
+  /* The top bar (macOS's lights) and the row with the sticky's name: everything else sits under them. */
+  --bar: 34px;
+  --top: 66px;
   font: 13px/1.4 system-ui, -apple-system, "Helvetica Neue", sans-serif;
 }
 
@@ -42,40 +43,33 @@ html:has(.app.wide), html:has(.app.wide) body { background: var(--bg); }
 /* Above the card while the boxes fly, so they land on top of its rows. */
 .app.graph #graph { visibility: visible; z-index: 4; }
 
-/* The top bar: one red button at its left puts the window away; drag the bar to move the window. */
-.header { position: absolute; z-index: 6; top: 0; left: 0; right: 0; height: 30px; background: var(--chrome); -webkit-app-region: drag; }
-.shut {
-  all: unset;
-  position: absolute;
-  left: 10px;
-  top: 9px;
-  box-sizing: border-box;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: #ff5f57;
-  border: 0.5px solid rgba(0, 0, 0, 0.2);
-  cursor: pointer;
-  -webkit-app-region: no-drag;
-}
-.shut:active { filter: brightness(0.85); }
+/* The top bar: macOS draws its own lights at the left (electron/main.cjs: trafficLightPosition);
+   drag the bar to move the window. */
+.header { position: absolute; z-index: 6; top: 0; left: 0; right: 0; height: var(--bar); background: var(--chrome); box-shadow: inset 0 -1px 0 var(--edge); -webkit-app-region: drag; }
 
-/* The switch: one tile in the window's bottom right corner — on the card's foot in the list,
-   in the graph's corner in the graph — going round put away → graph → list. Its faces are
-   tiles in the colour of a finished task: the mark (to put away) and the list (cut out, the paper showing
-   through). Folding, it rides up to the window's top-right corner (electron/main.cjs: SWITCH). */
+/* The switch: one tile in the graph's bottom right corner, Bedrock's mark in the colour of a
+   finished task, that puts the window away into the floating tile (electron/main.cjs: SWITCH). */
 .flip {
   all: unset;
   position: absolute;
   z-index: 6;
-  right: 10px;
-  bottom: 8px;
-  width: 30px;
-  height: 30px;
+  right: 12px;
+  bottom: 12px;
+  /* The tile's size, so folding it only moves it. */
+  width: 44px;
+  height: 44px;
   color: var(--node);
   cursor: pointer;
 }
-.flip svg { display: block; width: 100%; height: 100%; }
+/* A thin white ring with a fine dark edge round the mark — the switch, the tile, and the one
+   flying between them — so it never reads as a finished task's box of the same colour. */
+.flip svg, .tile svg, .chip svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 22.5%;
+  box-shadow: 0 0 0 1px #fff, 0 0 0 1.5px rgba(0, 0, 0, 0.28);
+}
 .flip:hover { filter: brightness(1.08); }
 .flip:active { filter: brightness(0.88); }
 
@@ -93,7 +87,6 @@ html.bubble, html.bubble body { background: transparent; }
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
 }
 .tile { color: var(--node); }
-.tile svg { display: block; width: 100%; height: 100%; }
 .tile:hover { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35)) brightness(1.08); }
 .tile:active { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35)) brightness(0.88); }
 
@@ -106,16 +99,15 @@ html.bubble, html.bubble body { background: transparent; }
 .film img { display: block; width: 100%; height: 100%; }
 .chip { position: absolute; color: var(--node); transform-origin: 0 0; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35)); will-change: transform; }
 .chip span { position: absolute; inset: 0; }
-.chip svg { display: block; width: 100%; height: 100%; }
 
-/* The open stickies, as tabs: the one in front is paper-white under a blue edge, the rest blue-grey. */
+/* Under the top bar, every open sticky as a tab: the one in front is paper-white under a blue edge, the rest blue-grey. */
 .tabs {
   position: absolute;
   z-index: 6;
-  top: 30px;
+  top: var(--bar);
   left: 0;
   right: 0;
-  height: 26px;
+  height: calc(var(--top) - var(--bar));
   display: flex;
   align-items: stretch;
   overflow: hidden;
@@ -158,6 +150,9 @@ html.bubble, html.bubble body { background: transparent; }
 .newtab { all: unset; -webkit-app-region: no-drag; flex: none; align-self: center; width: 24px; text-align: center; font-size: 15px; line-height: 1; color: var(--ink-2); cursor: pointer; }
 .newtab:hover { color: var(--ink); }
 
+/* The top bar: the sticky in front's name, in the middle, as macOS titles a window. */
+.header .title { position: absolute; left: 80px; right: 80px; top: 0; height: var(--bar); line-height: var(--bar); text-align: center; font-size: 13px; font-weight: 600; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+
 /* In sticky mode the card IS the window under its chrome: no margin, no shadow — macOS draws the frame. */
 .card {
   position: absolute;
@@ -166,7 +161,7 @@ html.bubble, html.bubble body { background: transparent; }
   left: 0;
   width: 300px;
   /* With the bars above it, 494px: the window is never taller, and the graph's is a square that size. */
-  max-height: 438px;
+  max-height: 428px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -284,9 +279,16 @@ ul.sorting .text { cursor: grabbing; }
 .app.closing .mesh { opacity: 0; }
 .app.graph .mesh { visibility: visible; }
 .mesh div { position: absolute; inset: 0; }
-.mesh .h { background: linear-gradient(var(--rule) 1px, transparent 1px) 0 27px / 100% 28px; }
-.mesh .v { background: linear-gradient(to right, var(--rule) 1px, transparent 1px) 27px 0 / 28px 100%; opacity: 0; transition: opacity 0.3s; }
+.mesh .h { background: linear-gradient(var(--grid) 1px, transparent 1px) 0 27px / 100% 28px; transition: opacity 0.3s; }
+.mesh .v { background: linear-gradient(to right, var(--grid) 1px, transparent 1px) 27px 27px / 28px 28px; opacity: 0; transition: opacity 0.3s; }
 .app.graph:not(.closing) .mesh .v { opacity: 1; }
+/* The ground's pattern, from Settings: the mesh, its crossings alone, its lines across alone, or nothing. */
+:root { --grid: color-mix(in srgb, var(--on-bg) 13%, var(--bg)); }
+.ground-dots { --dots: 1; }
+.ground-dots .mesh .v { background-image: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--on-bg) 32%, var(--bg)) calc(var(--z, 1) * 1px), transparent calc(var(--z, 1) * 1px + 0.6px)); background-position: 13.5px 13.5px; }
+.ground-dots .app.graph:not(.closing) .mesh .h,
+.ground-none .app.graph:not(.closing) .mesh .h { opacity: 0; }
+.ground-ruled .mesh .v, .ground-none .mesh .v { opacity: 0 !important; }
 
 /* A name being typed on the graph: a text field over the node's box. */
 .prompt {
@@ -332,9 +334,116 @@ ul.sorting .text { cursor: grabbing; }
 .wheel .slice.off svg { opacity: 0.35; }
 .wheel .slice svg { pointer-events: none; }
 
-/* The settings window: a name and its colour on each line. */
-.settings { padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; background: var(--chrome); height: 100%; }
-.settings label { display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
+/* The settings window: a live preview, then rounded groups of rows, the way macOS lays them out. */
+.settings {
+  display: flex; flex-direction: column; gap: 16px; height: 100%; overflow: auto;
+  padding: 16px 18px 20px; background: #f2f2f4; color: #1d1d1f;
+  font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+}
+.settings .preview { flex: none; height: 112px; border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(0, 0, 0, 0.06); }
+.settings .preview svg { display: block; width: 100%; height: 100%; }
+.settings section { display: flex; flex-direction: column; gap: 6px; }
+.settings h2 { margin: 0 0 0 12px; font-size: 11px; font-weight: 500; color: #86868b; }
+.settings .group { background: #fff; border-radius: 10px; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.07); padding: 0 12px; }
+.settings .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
+.settings .row + .row { box-shadow: inset 0 0.5px 0 rgba(0, 0, 0, 0.08); }
+/* A segmented control: a soft track with a white thumb that slides to the one chosen. */
+.settings .seg { position: relative; display: flex; padding: 2px; border-radius: 8px; background: rgba(118, 118, 128, 0.12); }
+.settings .seg .thumb { position: absolute; top: 2px; bottom: 2px; border-radius: 6px; background: #fff; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.04), 0 2px 6px rgba(0, 0, 0, 0.1); transition: left 0.22s cubic-bezier(0.3, 0.7, 0.2, 1), width 0.22s cubic-bezier(0.3, 0.7, 0.2, 1); }
+.settings .seg button { all: unset; position: relative; z-index: 1; padding: 3px 11px; font-size: 12px; line-height: 16px; color: #3a3a3c; border-radius: 6px; cursor: default; transition: color 0.15s; }
+.settings .seg button.on { color: #1d1d1f; font-weight: 500; }
+.settings .presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 8px; }
+.settings .preset { all: unset; display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 11px; color: #3a3a3c; cursor: default; }
+.settings .preset svg { display: block; width: 100%; aspect-ratio: 72 / 46; border-radius: 8px; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 1px 2px rgba(0, 0, 0, 0.06); transition: box-shadow 0.15s, transform 0.15s; }
+.settings .preset:hover svg { transform: translateY(-1px); box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 3px 8px rgba(0, 0, 0, 0.1); }
+.settings .preset.on svg { box-shadow: 0 0 0 2px #f2f2f4, 0 0 0 4px #0a84ff; }
+.settings .preset.on span { color: #0a84ff; font-weight: 500; }
+.settings .swatches { display: flex; gap: 8px; }
+.settings .swatch { all: unset; position: relative; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.18); transition: transform 0.15s; }
+.settings .swatch:hover { transform: scale(1.1); }
+.settings .swatch.on { box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 0 0 2px #fff, 0 0 0 3.5px #0a84ff; }
+.settings .swatch.any { background: conic-gradient(#ff6b6b, #ffd166, #5fd38d, #4fb3ff, #b07cff, #ff6b6b); }
+.settings .swatch.any input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
 .settings input[type="color"] { all: unset; width: 34px; height: 22px; border-radius: 2px; overflow: hidden; cursor: pointer; border: 1px solid var(--edge); }
 .settings input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
 .settings input[type="color"]::-webkit-color-swatch { border: none; }
+
+/* ——— Smooth: the default look. Classic (everything above) is the same app with square, ruled chrome. ——— */
+/* Every colour follows the background from Settings: the bar a shade off it, the list's paper and
+   an open node's fill the background itself, the ink whatever reads on it. */
+:root.look-smooth {
+  --card: var(--bg);
+  --chrome: color-mix(in srgb, var(--bg) 95%, var(--on-bg));
+  --ink: var(--on-bg);
+  --ink-2: color-mix(in srgb, var(--on-bg) 75%, var(--bg));
+  --muted: color-mix(in srgb, var(--on-bg) 50%, var(--bg));
+  --rule: color-mix(in srgb, var(--on-bg) 7%, var(--bg));
+  --edge: color-mix(in srgb, var(--on-bg) 11%, var(--bg));
+}
+.look-smooth body { background: var(--bg); }
+.look-smooth { --raised: color-mix(in srgb, var(--bg) 86%, #fff); }
+.look-smooth .header { box-shadow: inset 0 -0.5px 0 var(--edge); }
+.look-smooth .tabs { gap: 4px; padding: 4px 6px; background: var(--chrome); box-shadow: inset 0 -0.5px 0 var(--edge); }
+.look-smooth .tab { margin: 0; gap: 6px; padding: 0 6px 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); transition: background-color 0.15s, color 0.15s; }
+.look-smooth .tab:hover { background: color-mix(in srgb, var(--on-bg) 5%, transparent); color: var(--ink); }
+.look-smooth .tab.on, .look-smooth .app.wide .tab.on { background: var(--raised); color: var(--ink); box-shadow: 0 0 0 0.5px var(--edge), 0 1px 3px rgba(0, 0, 0, 0.08); }
+.look-smooth .tab .close { border-radius: 50%; color: var(--muted); }
+.look-smooth .tab .close:hover { background: color-mix(in srgb, var(--on-bg) 9%, transparent); color: var(--ink); }
+.look-smooth .newtab { border-radius: 6px; height: 20px; line-height: 20px; color: var(--muted); }
+.look-smooth .newtab:hover { background: color-mix(in srgb, var(--on-bg) 5%, transparent); color: var(--ink); }
+.look-smooth .header .title { font-weight: 500; color: var(--ink-2); }
+.look-smooth li { border-bottom-color: var(--rule); transition: background-color 0.15s; }
+.look-smooth li[data-id]:hover { background: color-mix(in srgb, var(--on-bg) 2.5%, var(--bg)); }
+.look-smooth .app.graph:not(.closing) li { background: none; }
+.look-smooth .dot { border-radius: 50%; border-width: 1.5px; transition: background-color 0.18s, border-color 0.18s; }
+.look-smooth li.dragging { border-radius: 8px; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 6px 18px rgba(0, 0, 0, 0.12); }
+.look-smooth .prompt { border-radius: 8px; border-color: rgba(10, 132, 255, 0.7); box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.18); }
+.look-smooth .tip { padding: 2px 7px; border: 0; border-radius: 6px; color: #fff; background: rgba(30, 30, 32, 0.86); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
+:root.look-smooth { --grid: color-mix(in srgb, var(--on-bg) 8%, var(--bg)); }
+.look-smooth.ground-dots .mesh .v { background-image: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--on-bg) 24%, var(--bg)) calc(var(--z, 1) * 1px), transparent calc(var(--z, 1) * 1px + 0.6px)); }
+
+/* ——— Flat: one colour on a dark ground. Solid boxes, bold names, thin lines in that colour, and
+   nothing else: no shadows, no rims, no second colour. Everything is the node colour or a tint of it. ——— */
+:root.look-flat {
+  --card: var(--bg);
+  --chrome: var(--bg);
+  --ink: var(--node);
+  --ink-2: color-mix(in srgb, var(--node) 72%, var(--bg));
+  --muted: color-mix(in srgb, var(--node) 46%, var(--bg));
+  --rule: color-mix(in srgb, var(--node) 11%, var(--bg));
+  --edge: color-mix(in srgb, var(--node) 16%, var(--bg));
+  --grid: color-mix(in srgb, var(--node) 7%, var(--bg));
+  --tint: color-mix(in srgb, var(--node) 16%, var(--bg));
+  --mark: var(--bg);
+  --accent: var(--node);
+}
+.look-flat body { background: var(--bg); }
+.look-flat .header .title { font-weight: 600; color: var(--ink-2); }
+.look-flat .tabs { gap: 4px; padding: 5px 6px; background: var(--bg); box-shadow: inset 0 -1px 0 var(--edge); }
+.look-flat .tab { gap: 6px; padding: 0 6px 0 9px; border: 0; border-radius: 2px; background: transparent; font-weight: 600; color: var(--muted); }
+.look-flat .tab:hover { background: var(--tint); color: var(--ink); }
+.look-flat .tab.on, .look-flat .app.wide .tab.on { background: var(--node); color: var(--bg); }
+.look-flat .tab .close { border-radius: 2px; color: inherit; opacity: 0.7; }
+.look-flat .tab .close:hover { opacity: 1; background: color-mix(in srgb, currentColor 18%, transparent); color: inherit; }
+.look-flat .newtab { height: 22px; line-height: 22px; border-radius: 2px; color: var(--muted); }
+.look-flat .newtab:hover { background: var(--tint); color: var(--ink); }
+.look-flat li { font-weight: 500; }
+.look-flat li[data-id]:hover { background: color-mix(in srgb, var(--node) 5%, var(--bg)); }
+.look-flat .app.graph:not(.closing) li { background: none; }
+.look-flat .dot { border-radius: 2px; border-width: 1.3px; }
+.look-flat li.done .dot { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.8 5.2l2.2 2.3 4.2-5' fill='none' stroke='%23101113' stroke-width='1.8'/%3E%3C/svg%3E"); }
+.look-flat li.done .text { color: var(--muted); }
+.look-flat li.dragging { box-shadow: 0 0 0 1.3px var(--node); }
+.look-flat .add, .look-flat .folder { font-weight: 600; }
+/* Bedrock's mark: a flat tile of the look's colour, its graph cut out in the ground's. */
+.look-flat .flip svg, .look-flat .tile svg, .look-flat .chip svg { box-shadow: none; border-radius: 3px; }
+.look-flat .flip svg rect, .look-flat .tile svg rect, .look-flat .chip svg rect { rx: 0; }
+.look-flat .tile, .look-flat .chip { filter: none; }
+.look-flat .tile:hover, .look-flat .flip:hover { filter: brightness(1.12); }
+.look-flat .tile:active, .look-flat .flip:active { filter: brightness(0.85); }
+.look-flat .prompt { border: 1.3px solid var(--node); border-radius: 2px; background: var(--bg); color: var(--node); font-weight: 600; }
+.look-flat .tip { padding: 2px 6px; border: 0; border-radius: 2px; color: var(--bg); background: var(--node); font-weight: 600; }
+.look-flat.ground-dots .mesh .v { background-image: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--node) 22%, var(--bg)) calc(var(--z, 1) * 1px), transparent calc(var(--z, 1) * 1px + 0.6px)); }
+.look-flat .folder svg path { fill: currentColor; }
+.look-flat .folder svg path:first-child { opacity: 0.55; }
+.look-flat .folder.unset svg { opacity: 1; }

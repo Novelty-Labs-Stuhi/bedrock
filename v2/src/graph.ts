@@ -9,7 +9,7 @@
 import cytoscape, { type Core, type NodeSingular, type Position } from "cytoscape";
 import cola from "cytoscape-cola";
 import { NO_SESSION, key, type Doc, type Point, type Task } from "./model";
-import { inkOn } from "./settings";
+import { DEFAULTS, inkOn, type Settings } from "./settings";
 import { GAP, ringFor, wheel, type Slice } from "./wheel";
 
 cytoscape.use(cola);
@@ -27,9 +27,12 @@ const DRAFT = { w: 104, h: LINE + PAD.y * 2 };
 const FONT = 'system-ui, -apple-system, "Helvetica Neue", sans-serif';
 
 let pen: CanvasRenderingContext2D | null = null;
+/** The flat look writes names a size up and bold; the others, plain. */
+const typeOf = (look: Settings): { size: number; weight: number } => (look.look === "flat" ? { size: 12, weight: 600 } : { size: LABEL, weight: 400 });
+let type = typeOf(DEFAULTS);
 const widthOf = (text: string): number => {
   pen ??= document.createElement("canvas").getContext("2d")!;
-  pen.font = `${LABEL}px ${FONT}`;
+  pen.font = `${type.weight} ${type.size}px ${FONT}`;
   return pen.measureText(text).width;
 };
 
@@ -50,6 +53,40 @@ export function boxFor(text: string): { label: string; w: number; h: number } {
 
 /** A task's colour (its session's), and a word shown on hover (the context, e.g. "392k"). */
 export type Ring = { color: string; note?: string };
+
+/** A node too small for its name, as Settings shapes it: the name goes under it, or shows on hover. */
+const SMALL: Record<Settings["shape"], { w: number; h: number }> = { box: { w: 16, h: 16 }, round: { w: 16, h: 16 }, pill: { w: 26, h: 14 }, dot: { w: 14, h: 14 } };
+/** Whether names are written in the boxes, with these settings. */
+const inside = (look: Settings): boolean => look.name === "inside" && look.shape !== "dot";
+/** A node's size and its name's lines, as Settings draws it. */
+export function sizeFor(text: string, look: Settings): { label: string; w: number; h: number } {
+  type = typeOf(look);
+  const b = boxFor(text);
+  return inside(look) ? b : { ...SMALL[look.shape], label: b.label };
+}
+/** How round a node's corners are. */
+const cornerOf = (look: Settings, h: number): number =>
+  look.shape === "pill" || look.shape === "dot" ? h / 2 : look.look === "flat" ? (look.shape === "round" ? 3 : 0) : look.shape === "round" ? 7 : 2;
+
+/** Two colours mixed: `k` of the first, the rest of the second. */
+const mix = (a: string, b: string, k: number): string => {
+  const at = (h: string, i: number) => parseInt(h.slice(i, i + 2), 16);
+  return `#${[1, 3, 5].map((i) => Math.round(at(a, i) * k + at(b, i) * (1 - k)).toString(16).padStart(2, "0")).join("")}`;
+};
+/**
+ * A node's paints. Which tasks are solid is a setting: done ones (an open task is an outline on
+ * the ground), or open ones (a done task then fades back into the ground).
+ */
+function tone(look: Settings, color: string, done: boolean): { fill: string; ink: string; line: string } {
+  const bg = css("--bg") || "#ffffff";
+  if (look.solid === "open") {
+    if (!done) return { fill: color, ink: inkOn(color), line: color };
+    const faded = mix(color, bg, 0.22);
+    return { fill: faded, ink: mix(color, bg, 0.6), line: faded };
+  }
+  if (done) return { fill: color, ink: inkOn(color), line: color };
+  return { fill: css("--card"), ink: look.look === "flat" ? color : css("--ink"), line: color };
+}
 /** A task drawn out of another from the menu: on the same session, or a fork of it. */
 export type How = "same" | "fork";
 
@@ -65,13 +102,14 @@ type Actions = {
 const css = (name: string): string =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-function style(): cytoscape.StylesheetJson {
+function style(look: Settings): cytoscape.StylesheetJson {
+  const named = inside(look);
   const box = {
-    shape: "round-rectangle",
+    shape: look.shape === "dot" ? "ellipse" : "round-rectangle",
     "corner-radius": 2,
     // A white box with a thin rim: still to do. Done fills it in.
     "background-color": css("--card"),
-    "border-width": 1,
+    "border-width": look.look === "flat" ? 1.3 : 1,
     "border-color": css("--node") || NO_SESSION,
     "overlay-opacity": 0,
   };
@@ -84,23 +122,38 @@ function style(): cytoscape.StylesheetJson {
         ...box,
         width: "data(w)",
         height: "data(h)",
-        // The name, already broken into lines that fit the box.
+        "corner-radius": "data(r)",
+        // The name, already broken into lines that fit the box; or under a node too small for it.
         label: "data(label)",
-        color: "data(ink)",
+        color: named ? "data(ink)" : css("--on-bg") || css("--ink"),
         "font-family": FONT,
-        "font-size": LABEL,
-        "line-height": LINE / LABEL,
-        "text-valign": "center",
+        "font-size": typeOf(look).size,
+        "font-weight": typeOf(look).weight,
+        "line-height": LINE / typeOf(look).size,
+        "background-color": "data(fill)",
+        "text-valign": named ? "center" : "bottom",
         "text-halign": "center",
+        "text-margin-y": named ? 0 : 4,
         "text-wrap": "wrap",
         "text-max-width": "1000px",
-        "border-color": "data(color)",
+        "text-opacity": look.name === "hover" ? 0 : 1,
+        // A name under its node sits on a patch of the ground, so lines never run through it.
+        "text-background-color": css("--bg"),
+        "text-background-opacity": named ? 0 : 1,
+        "text-background-padding": 2,
+        "text-background-shape": "round-rectangle",
+        "border-color": "data(line)",
         "transition-property": "width, height, opacity, text-opacity",
         "transition-duration": FADE,
       },
     },
-    { selector: "node.task.hover", style: { "border-width": 2, "z-index": 10 } },
-    { selector: "node.task.done", style: { "background-color": "data(color)" } },
+    {
+      selector: "node.task.hover",
+      style:
+        look.look === "flat"
+          ? { "z-index": 10, "text-opacity": 1, "overlay-color": css("--on-bg"), "overlay-opacity": 0.14, "overlay-padding": 0, "overlay-shape": "round-rectangle" }
+          : { "border-width": 2, "z-index": 10, "text-opacity": 1 },
+    },
     { selector: "node.task.editing", style: { "text-opacity": 0 } },
     { selector: "node.task.folded", style: { width: DOT, height: DOT, "text-opacity": 0, "border-width": 1 } },
     { selector: "node.task.fresh", style: { opacity: 0.45, "text-opacity": 0 } },
@@ -108,7 +161,8 @@ function style(): cytoscape.StylesheetJson {
     {
       selector: "edge",
       style: {
-        width: 1.5,
+        width: look.look === "classic" ? 1.5 : look.look === "flat" ? 1.3 : 1.25,
+        "line-opacity": look.look === "smooth" ? 0.7 : 1,
         // A line carries its parent's colour: the session the follow-up came out of.
         "line-color": "data(color)",
         "curve-style": "straight",
@@ -134,6 +188,8 @@ export class Graph {
   private source: NodeSingular | null = null;
   /** Set when the line came from the wheel: on the same session (+), or a fork, which only makes a new task. */
   private how: How | undefined;
+  /** How nodes are drawn, from Settings. */
+  private look: Settings = DEFAULTS;
 
   constructor(
     private container: HTMLElement,
@@ -141,7 +197,7 @@ export class Graph {
   ) {
     this.cy = cytoscape({
       container,
-      style: style(),
+      style: style(this.look),
       minZoom: 0.2,
       maxZoom: 3,
       boxSelectionEnabled: false,
@@ -196,6 +252,18 @@ export class Graph {
     container.addEventListener("contextmenu", (e) => e.preventDefault());
   }
 
+  /** Settings changed: nodes take the new shape and the stylesheet is read off the page again. */
+  setLook(look: Settings): void {
+    this.look = look;
+    this.cy.batch(() => {
+      this.cy.nodes(".task").forEach((n) => {
+        const s = sizeFor(n.data("text") ?? "", look);
+        n.data({ ...s, ...tone(look, (n.data("color") as string) || css("--node"), n.hasClass("done")), r: cornerOf(look, s.h) });
+      });
+    });
+    this.restyle();
+  }
+
   /** Makes the graph show exactly this sticky; new nodes start where `place` says. */
   sync(doc: Doc, edges: [string, string][], place: (t: Task) => Point | undefined, ring: (t: Task) => Ring): void {
     const ids = new Set(doc.tasks.map((t) => t.id));
@@ -216,8 +284,8 @@ export class Graph {
           if (!folded) fresh.push(n);
         }
         const r = ring(t);
-        const ink = t.done ? inkOn(r.color) : css("--ink");
-        n.data({ ...boxFor(t.text), note: r.note ?? "", key: key(t.text), color: r.color, ink });
+        const size = sizeFor(t.text, this.look);
+        n.data({ ...size, ...tone(this.look, r.color, t.done), r: cornerOf(this.look, size.h), text: t.text, note: r.note ?? "", key: key(t.text), color: r.color });
         n.toggleClass("done", t.done);
       }
       this.cy.nodes(".task").filter((n) => !ids.has(n.id())).remove();
@@ -233,7 +301,7 @@ export class Graph {
 
   /** The colours changed in Settings: the stylesheet is read off the page again. */
   restyle(): void {
-    (this.cy.style() as unknown as { fromJson(json: unknown): { update(): void } }).fromJson(style()).update();
+    (this.cy.style() as unknown as { fromJson(json: unknown): { update(): void } }).fromJson(style(this.look)).update();
   }
 
   /** Points taken by every task node but these. */
@@ -349,7 +417,8 @@ export class Graph {
     input.style.top = `${this.container.offsetTop + r.y}px`;
     input.style.width = `${Math.max(n.width(), DRAFT.w) * z}px`;
     input.style.height = `${DRAFT.h * z}px`;
-    input.style.fontSize = `${LABEL * z}px`;
+    input.style.fontSize = `${typeOf(this.look).size * z}px`;
+    input.style.fontWeight = String(typeOf(this.look).weight);
     this.container.parentElement!.append(input);
     this.input = input;
     return input;

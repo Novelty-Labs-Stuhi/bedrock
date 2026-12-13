@@ -1,7 +1,7 @@
 // The sticky: under the window's title bar, a strip of tabs, one per open sticky; then the
 // card: the one checklist, each task a row with a grey line under it, and a foot with `task`
-// and the folder. One tile in the window's bottom right corner goes round the three
-// states: put away, graph, list. Rows are dragged to reorder them. Each row's square box is drawn
+// and the folder. One tile in the window's bottom right corner puts the window away. (For
+// now the sticky only ever shows as its graph: the list is not reached.) Rows are dragged to reorder them. Each row's square box is drawn
 // like a graph node folded small, so in the morph the box simply becomes the node.
 import type { How } from "./graph";
 import type { Doc, Point, Task } from "./model";
@@ -39,6 +39,7 @@ export class Sticky {
   private body: HTMLElement;
   private list: HTMLUListElement;
   private strip: HTMLElement;
+  private title: HTMLElement;
   private flip: HTMLButtonElement;
   readonly folder: HTMLButtonElement;
 
@@ -47,19 +48,17 @@ export class Sticky {
     private on: Actions,
   ) {
     this.card = el("div", "card");
-    // The window's top bar, the same in both views: one red button at its left, which puts the
-    // whole window away; the rest is what the window is dragged by. No name: the tab says it.
+    // The window's top bar, the same in both views: macOS's own lights at its left (the red one
+    // puts the whole window away), the front sticky's name in the middle; the window is dragged by it.
     const header = el("div", "header");
-    const close = el("button", "shut");
-    close.title = "Close";
-    close.addEventListener("click", () => window.v2?.close?.());
-    header.append(close);
-    // The switch: one tile, a finished task's colour, in the window's bottom right corner, the way round three states —
-    // put away (the floating tile) → graph → list → put away — drawn as where it goes next.
+    this.title = el("span", "title");
+    header.append(this.title);
+    // The switch: one tile, a finished task's colour, in the window's bottom right corner. It
+    // goes between the two states there are for now: the graph, and put away (the floating tile).
     this.flip = el("button", "flip");
     this.flip.addEventListener("click", () => this.on.flip());
     this.setMode("sticky");
-    // Under the top bar, the open stickies as tabs.
+    // Under the top bar, every open sticky as a tab.
     this.strip = el("div", "tabs");
     // The folder its new Claude sessions start in, as Terminal shows it: click to choose another.
     // It sits under the list, next to `task`.
@@ -89,14 +88,15 @@ export class Sticky {
     this.folder.replaceChildren(folderIcon(), name);
   }
 
-  /** The view in use: the switch shows where it goes next — from the list, away into the tile; from the graph, the list. */
-  setMode(mode: Mode): void {
-    this.flip.title = mode === "sticky" ? "Put away" : "List";
-    this.flip.innerHTML = mode === "sticky" ? LOGO : LIST_ICON;
+  /** The switch only puts the window away for now (no list): Bedrock's mark, what it folds into. */
+  setMode(_mode: Mode): void {
+    this.flip.title = "Put away";
+    this.flip.innerHTML = LOGO;
   }
 
   /** The open stickies as tabs, this one's selected; a click shows another, × closes one, + makes a new one. */
   setTabs(list: Tab[], me: string | undefined): void {
+    this.title.textContent = list.find((t) => t.ws === me)?.title ?? list[0]?.title ?? "";
     const tabs = list.map((t) => {
       const tab = el("div", t.ws === me ? "tab on" : "tab");
       const name = el("span", "name");
@@ -321,11 +321,5 @@ function folderIcon(): SVGSVGElement {
     '<path d="M1 4.2c0-.6.5-1 1-1h12c.6 0 1 .4 1 1v6.6c0 .7-.5 1.2-1.2 1.2H2.2C1.5 12 1 11.5 1 10.8z" fill="#a5d8f7"/>';
   return svg;
 }
-
-// A to-do list: a tile like Bedrock's, with three white dots and their lines on it.
-const LIST_ICON =
-  `<svg viewBox="122 122 256 256" aria-hidden="true"><rect x="122" y="122" width="256" height="256" rx="57" fill="currentColor"/>` +
-  `<g fill="#fff"><circle cx="173" cy="182" r="13"/><circle cx="173" cy="249" r="13"/><circle cx="173" cy="317" r="13"/></g>` +
-  `<path d="M217 182H336M217 249H336M217 317H336" stroke="#fff" stroke-width="15" stroke-linecap="round"/></svg>`;
 
 const PLUS_ICON = `<svg viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 1.5v9M1.5 6h9"/></svg>`;
