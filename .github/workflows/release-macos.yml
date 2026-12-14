@@ -7,19 +7,19 @@ on:
   push:
     branches: [main]
     paths:
-      - "src/**"
-      - "electron/**"
+      # The app that ships is v2: its page and its Electron side.
+      - "v2/src/**"
+      - "v2/electron/**"
+      - "v2/index.html"
+      - "v2/vite.config.ts"
+      - "v2/tsconfig.json"
       # Not scripts/** — that swept in the deploy and download-counting scripts,
       # so editing a bash script rebuilt, signed and notarized the whole dmg for
       # nothing. This is the only script the build actually uses.
       - "scripts/notarize-dmg.cjs"
       - "build/**"
-      - "index.html"
-      - "terminal.html"
       - "package.json"
       - "package-lock.json"
-      - "vite.config.ts"
-      - "tsconfig.json"
       # listed so a change to this workflow rebuilds and proves itself
       - ".github/workflows/release-macos.yml"
   workflow_dispatch:
@@ -111,11 +111,6 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          # The Google Tasks sign-in client. `npm run build` writes these into the
-          # gitignored electron/google-client.json (scripts/google-client.cjs), so the
-          # dmg carries them and the repository never does.
-          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
-          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         # Not `npm run package:mac` — that sources .env, which is gitignored and
         # absent here. The Apple vars above are what notarize-dmg.cjs reads.
         #
@@ -123,7 +118,9 @@ jobs:
         # package.json, and `--mac dmg` built the dmg alone — no zip, so a manifest the
         # updater could not act on. The dmg and the zip both come from package.json.
         run: |
-          npm run build
+          # v2 has no packages of its own: it builds with the root's, and package.json's
+          # `build` block packs v2/dist and v2/electron as Bedrock.
+          (cd v2 && npx tsc && npx vite build)
           npx electron-builder --mac --publish never
 
       - name: Verify the dmg Gatekeeper will actually see

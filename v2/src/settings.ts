@@ -3,19 +3,22 @@ export type Look = "flat" | "smooth" | "classic";
 export type Shape = "box" | "round" | "pill" | "dot";
 export type Naming = "inside" | "below" | "hover";
 export type Pattern = "mesh" | "dots" | "ruled" | "none";
-/** Which tasks are drawn solid: done ones (open ones are outlines), or open ones (done ones fade). */
-export type Solid = "done" | "open";
-export type Settings = { look: Look; bg: string; node: string; shape: Shape; name: Naming; pattern: Pattern; solid: Solid };
+export type Settings = { look: Look; bg: string; node: string; shape: Shape; name: Naming; pattern: Pattern };
 /** Whole looks to start from: each sets every setting; any can still be changed after. */
 export const PRESETS: { name: string; s: Settings }[] = [
-  { name: "Bone", s: { look: "flat", bg: "#101113", node: "#e9e5da", shape: "round", name: "inside", pattern: "none", solid: "open" } },
-  { name: "Amber", s: { look: "flat", bg: "#121110", node: "#f0b44c", shape: "box", name: "inside", pattern: "none", solid: "open" } },
-  { name: "Mint", s: { look: "flat", bg: "#0e1211", node: "#63d6b3", shape: "round", name: "inside", pattern: "none", solid: "done" } },
-  { name: "Sky", s: { look: "flat", bg: "#0d1014", node: "#7ab8ff", shape: "round", name: "inside", pattern: "none", solid: "done" } },
-  { name: "Coral", s: { look: "flat", bg: "#131010", node: "#ff8068", shape: "round", name: "inside", pattern: "dots", solid: "open" } },
-  { name: "Bone grid", s: { look: "flat", bg: "#101113", node: "#e9e5da", shape: "box", name: "inside", pattern: "mesh", solid: "done" } },
-  { name: "Paper", s: { look: "smooth", bg: "#f7f6f2", node: "#8a877f", shape: "round", name: "inside", pattern: "dots", solid: "done" } },
-  { name: "Classic", s: { look: "classic", bg: "#f5f5f4", node: "#9a9a9e", shape: "box", name: "inside", pattern: "mesh", solid: "done" } },
+  { name: "Bone", s: { look: "flat", bg: "#101113", node: "#e9e5da", shape: "round", name: "inside", pattern: "dots" } },
+  { name: "Bone grid", s: { look: "flat", bg: "#101113", node: "#e9e5da", shape: "box", name: "inside", pattern: "mesh" } },
+  { name: "Amber", s: { look: "flat", bg: "#121110", node: "#f0b44c", shape: "box", name: "inside", pattern: "mesh" } },
+  { name: "Mint", s: { look: "flat", bg: "#0e1211", node: "#63d6b3", shape: "round", name: "inside", pattern: "dots" } },
+  { name: "Sky", s: { look: "flat", bg: "#0d1014", node: "#7ab8ff", shape: "round", name: "inside", pattern: "none" } },
+  { name: "Coral", s: { look: "flat", bg: "#131010", node: "#ff8068", shape: "round", name: "inside", pattern: "dots" } },
+  { name: "Lime", s: { look: "flat", bg: "#0e100b", node: "#c9f26a", shape: "box", name: "inside", pattern: "mesh" } },
+  { name: "Ice", s: { look: "flat", bg: "#0a0e13", node: "#c4e4ff", shape: "round", name: "inside", pattern: "dots" } },
+  { name: "Chalk", s: { look: "flat", bg: "#1b1c1f", node: "#f5f5f2", shape: "box", name: "inside", pattern: "dots" } },
+  { name: "Ink", s: { look: "flat", bg: "#f2efe8", node: "#17181b", shape: "box", name: "inside", pattern: "dots" } },
+  { name: "Blueprint", s: { look: "flat", bg: "#f4f7fb", node: "#1f4fd1", shape: "box", name: "inside", pattern: "mesh" } },
+  { name: "Paper", s: { look: "smooth", bg: "#f7f6f2", node: "#8a877f", shape: "round", name: "inside", pattern: "dots" } },
+  { name: "Classic", s: { look: "classic", bg: "#f5f5f4", node: "#9a9a9e", shape: "box", name: "inside", pattern: "mesh" } },
 ];
 export const DEFAULTS: Settings = { ...PRESETS[0].s };
 const same = (a: Settings, b: Settings): boolean => (Object.keys(b) as (keyof Settings)[]).every((k) => a[k] === b[k]);
@@ -157,7 +160,6 @@ export async function settingsPage(root: HTMLElement): Promise<void> {
   const nodes = group("Nodes");
   row(nodes, "Shape", choice("shape", [["box", "Box"], ["round", "Round"], ["pill", "Pill"], ["dot", "Dot"]]));
   row(nodes, "Name", choice("name", [["inside", "Inside"], ["below", "Below"], ["hover", "On hover"]]));
-  row(nodes, "Solid", choice("solid", [["done", "Done tasks"], ["open", "Open tasks"]]));
   row(nodes, "Colour", colours("node", NODES));
   const ground = group("Background");
   row(ground, "Pattern", choice("pattern", [["mesh", "Grid"], ["dots", "Dots"], ["ruled", "Lines"], ["none", "None"]]));
@@ -166,17 +168,8 @@ export async function settingsPage(root: HTMLElement): Promise<void> {
   drawPreview(preview, now);
 }
 
-const blend = (a: string, b: string, k: number): string => {
-  const at = (h: string, i: number) => parseInt(h.slice(i, i + 2), 16);
-  return `#${[1, 3, 5].map((i) => Math.round(at(a, i) * k + at(b, i) * (1 - k)).toString(16).padStart(2, "0")).join("")}`;
-};
 /** A node's fill, ink and rim in the previews: the same rules the graph paints by. */
 function tone(s: Settings, done: boolean): { fill: string; ink: string; line: string } {
-  if (s.solid === "open") {
-    if (!done) return { fill: s.node, ink: inkOn(s.node), line: s.node };
-    const faded = blend(s.node, s.bg, 0.22);
-    return { fill: faded, ink: blend(s.node, s.bg, 0.6), line: faded };
-  }
   if (done) return { fill: s.node, ink: inkOn(s.node), line: s.node };
   return { fill: s.look === "classic" ? "#ffffff" : s.bg, ink: s.look === "flat" ? s.node : s.look === "smooth" ? inkOn(s.bg) : "#161618", line: s.node };
 }
