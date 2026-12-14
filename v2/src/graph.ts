@@ -68,25 +68,6 @@ export function sizeFor(text: string, look: Settings): { label: string; w: numbe
 const cornerOf = (look: Settings, h: number): number =>
   look.shape === "pill" || look.shape === "dot" ? h / 2 : look.look === "flat" ? (look.shape === "round" ? 3 : 0) : look.shape === "round" ? 7 : 2;
 
-/** Two colours mixed: `k` of the first, the rest of the second. */
-const mix = (a: string, b: string, k: number): string => {
-  const at = (h: string, i: number) => parseInt(h.slice(i, i + 2), 16);
-  return `#${[1, 3, 5].map((i) => Math.round(at(a, i) * k + at(b, i) * (1 - k)).toString(16).padStart(2, "0")).join("")}`;
-};
-/**
- * A node's paints. Which tasks are solid is a setting: done ones (an open task is an outline on
- * the ground), or open ones (a done task then fades back into the ground).
- */
-function tone(look: Settings, color: string, done: boolean): { fill: string; ink: string; line: string } {
-  const bg = css("--bg") || "#ffffff";
-  if (look.solid === "open") {
-    if (!done) return { fill: color, ink: inkOn(color), line: color };
-    const faded = mix(color, bg, 0.22);
-    return { fill: faded, ink: mix(color, bg, 0.6), line: faded };
-  }
-  if (done) return { fill: color, ink: inkOn(color), line: color };
-  return { fill: css("--card"), ink: look.look === "flat" ? color : css("--ink"), line: color };
-}
 /** A task drawn out of another from the menu: on the same session, or a fork of it. */
 export type How = "same" | "fork";
 
@@ -101,6 +82,12 @@ type Actions = {
 
 const css = (name: string): string =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+/** A node's paints, two tones only: an open task is an outline on the ground, a done one solid. */
+function tone(look: Settings, color: string, done: boolean): { fill: string; ink: string; line: string } {
+  if (done) return { fill: color, ink: inkOn(color), line: color };
+  return { fill: css("--card"), ink: look.look === "flat" ? color : css("--ink"), line: color };
+}
 
 function style(look: Settings): cytoscape.StylesheetJson {
   const named = inside(look);

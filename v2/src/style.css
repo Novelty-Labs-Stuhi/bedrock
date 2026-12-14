@@ -431,7 +431,9 @@ ul.sorting .text { cursor: grabbing; }
 .look-flat li[data-id]:hover { background: color-mix(in srgb, var(--node) 5%, var(--bg)); }
 .look-flat .app.graph:not(.closing) li { background: none; }
 .look-flat .dot { border-radius: 2px; border-width: 1.3px; }
-.look-flat li.done .dot { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.8 5.2l2.2 2.3 4.2-5' fill='none' stroke='%23101113' stroke-width='1.8'/%3E%3C/svg%3E"); }
+/* The tick is cut out in the ground's colour, so it reads on a light ground as on a dark one. */
+.look-flat li.done .dot { position: relative; background-image: none; }
+.look-flat li.done .dot::after { content: ""; position: absolute; inset: 0; background: var(--bg); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.8 5.2l2.2 2.3 4.2-5' fill='none' stroke='black' stroke-width='1.8'/%3E%3C/svg%3E") center / 10px 10px no-repeat; }
 .look-flat li.done .text { color: var(--muted); }
 .look-flat li.dragging { box-shadow: 0 0 0 1.3px var(--node); }
 .look-flat .add, .look-flat .folder { font-weight: 600; }

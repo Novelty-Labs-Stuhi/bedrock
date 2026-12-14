@@ -967,14 +967,12 @@ async function create() {
 
 // Settings: how every sticky is drawn, one file for them all.
 const SETTINGS = path.join(NOTES, "settings.json");
-const DEFAULTS = { look: "flat", bg: "#101113", node: "#e9e5da", shape: "round", name: "inside", pattern: "none", solid: "open" };
+const DEFAULTS = { look: "flat", bg: "#101113", node: "#e9e5da", shape: "round", name: "inside", pattern: "dots" };
 const hex = (v, d) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v : d);
 const oneOf = (v, list, d) => (list.includes(v) ? v : d);
 /** Only what Settings can hold; anything else falls back to its default. */
 const clean = (o = {}) => ({
   look: oneOf(o.look, ["flat", "smooth", "classic"], DEFAULTS.look),
-  // Settings saved before this was one: done tasks solid, as they were then drawn.
-  solid: oneOf(o.solid, ["done", "open"], o.look ? "done" : DEFAULTS.solid),
   bg: hex(o.bg, DEFAULTS.bg),
   node: hex(o.node, DEFAULTS.node),
   shape: oneOf(o.shape, ["box", "round", "pill", "dot"], DEFAULTS.shape),
@@ -1005,7 +1003,7 @@ function openSettings() {
   }
   settingsWin = new BrowserWindow({
     width: 400,
-    height: 690,
+    height: 790,
     useContentSize: true,
     title: "Settings",
     resizable: false,
