@@ -1041,6 +1041,7 @@ async function trayMenu() {
     },
     { type: "separator" },
     { label: "Settings…", click: () => openSettings() },
+    ...(updateReady ? [{ label: `Restart to update to ${updateReady}`, click: () => autoUpdater.quitAndInstall() }] : []),
     { label: "Quit Bedrock", click: () => app.quit() },
   ]);
 }
@@ -1152,6 +1153,22 @@ function createView(ws, top = true) {
   else view.webContents.loadFile(path.join(__dirname, "..", "dist", "index.html"));
 }
 
+// Updates arrive on their own: the packaged app asks the bucket named in package.json's
+// `publish` for latest-mac.yml, fetches a newer zip in the background and installs it at the
+// next quit. Once it is on disk the menu-bar menu offers the restart. Off when run from the repo.
+const { autoUpdater } = require("electron-updater");
+let updateReady = null;
+function startUpdates() {
+  if (!app.isPackaged) return;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on("update-downloaded", (info) => (updateReady = String(info.version)));
+  autoUpdater.on("error", (err) => console.warn("update check failed:", err && err.message ? err.message : err));
+  const check = () => autoUpdater.checkForUpdates().catch(() => null);
+  setTimeout(check, 3000);
+  setInterval(check, 60 * 60 * 1000);
+}
+
 app.on("before-quit", () => (quitting = true));
 // Every sticky closed is not a quit: the menu-bar icon stays.
 app.on("window-all-closed", () => {});
@@ -1168,6 +1185,7 @@ app.on("second-instance", () => {
 app.whenReady().then(async () => {
   app.dock?.hide();
   createTray();
+  startUpdates();
   // Loaded now, so they are drawn the moment the window first folds.
   makeBubble();
   makeFilm();
