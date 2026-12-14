@@ -3,25 +3,25 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Bedrock — the graph is the app</title>
-    <meta
-      name="description"
-      content="A markdown vault whose graph is the place you work — spatial, durable, plain files."
-    />
+    <title>Bedrock</title>
+    <meta name="description" content="Download Bedrock." />
     <link rel="icon" href="icon.png" />
+    <link rel="preload" as="image" href="wall.jpg" />
     <link rel="apple-touch-icon" href="icon.png" />
-    <meta property="og:title" content="Bedrock — the graph is the app" />
-    <meta
-      property="og:description"
-      content="A markdown vault whose graph is the place you work — spatial, durable, plain files."
-    />
-    <meta property="og:image" content="bg.jpg" />
+    <meta property="og:title" content="Bedrock" />
+    <meta property="og:description" content="Download Bedrock." />
+    <meta property="og:image" content="icon.png" />
     <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#f2efe8" />
+    <script>
+      if (!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) document.documentElement.classList.add('intro');
+    </script>
     <style>
+      /* The app's Ink look: its paper ground, its dots, its one ink colour, the nodes' font. */
       :root {
-        --ink: #16171b;
-        --muted: rgba(22, 23, 27, 0.64);
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+        --bg: #f2efe8;
+        --ink: #17181b;
+        font-family: system-ui, -apple-system, "Helvetica Neue", sans-serif;
       }
 
       * { box-sizing: border-box; }
@@ -33,58 +33,42 @@
         display: flex;
         flex-direction: column;
         color: var(--ink);
-        /* Also what shows while the backdrop is still loading. */
-        background: #eceef0;
+        background-color: var(--bg);
+        /* The app's own ground in Ink (v2/src/style.css .mesh .v), so its window can become the page. */
+        background-image: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--ink) 22%, var(--bg)) 1px, transparent 1.6px);
+        background-size: 28px 28px;
         -webkit-font-smoothing: antialiased;
       }
 
-      /*
-       * The backdrop is a screenshot of a real vault, blurred just far enough to stop
-       * competing with the words in front of it. `scale` overshoots the
-       * viewport because `filter: blur()` samples the transparency beyond an element's
-       * edges, which would otherwise fade the border into the page background.
-       */
-      .backdrop {
-        position: fixed;
-        inset: 0;
-        background: url("bg.jpg") center / cover no-repeat;
-        /* Barely there — enough to take the edge off the type in the screenshot,
-           not enough to stop it reading as a vault. No colour treatment: the tone
-           on screen is the tone the app actually has. */
-        filter: blur(4px);
-        transform: scale(1.02);
-      }
-
-      /* The backdrop is fixed and painted first; content sits above it. */
-      header, main { position: relative; z-index: 1; }
+      a { color: inherit; text-decoration: none; }
 
       header {
         display: flex;
+        justify-content: flex-end;
+        padding: 1.25rem clamp(1rem, 4vw, 2rem);
+      }
+
+      .box {
+        display: inline-flex;
         align-items: center;
-        justify-content: space-between;
-        gap: 1rem;
-        padding: 1.35rem clamp(1.1rem, 5vw, 3rem);
-      }
-
-      .wordmark {
+        justify-content: center;
+        border: 1.5px solid var(--ink);
+        background: var(--bg);
         color: var(--ink);
-        font-size: 1.05rem;
         font-weight: 600;
-        letter-spacing: -0.01em;
-        text-decoration: none;
+        white-space: nowrap;
       }
 
-      nav a {
-        color: var(--muted);
-        font-size: 0.95rem;
-        font-weight: 500;
-        text-decoration: none;
-        padding: 0.5rem 0.85rem;
-        border-radius: 10px;
-        transition: color 0.15s ease, background 0.15s ease;
-      }
+      .box:hover { background: var(--ink); color: var(--bg); }
 
-      nav a:hover { color: var(--ink); background: rgba(22, 23, 27, 0.07); }
+      .box--solid { background: var(--ink); color: var(--bg); }
+      .box--solid:hover { background: var(--bg); color: var(--ink); }
+
+      .github { gap: 0.7rem; padding: 0.4rem 0.85rem; font-size: 1.05rem; }
+
+      .stars { display: inline-flex; align-items: center; gap: 0.3rem; font-variant-numeric: tabular-nums; }
+      .stars[hidden] { display: none; }
+      .stars svg { width: 0.85em; height: 0.85em; }
 
       main {
         flex: 1;
@@ -93,241 +77,363 @@
         align-items: center;
         justify-content: center;
         text-align: center;
-        padding: 1rem clamp(1.1rem, 5vw, 3rem) clamp(3rem, 11vh, 6.5rem);
+        padding: 1rem clamp(1rem, 4vw, 2rem) clamp(4rem, 14vh, 8rem);
       }
 
-      .mark {
-        width: clamp(92px, 13vw, 132px);
-        height: auto;
-        filter: drop-shadow(0 16px 36px rgba(24, 22, 12, 0.28));
-      }
+      .mark { width: clamp(96px, 12vw, 128px); height: auto; display: block; }
 
       h1 {
-        margin: 1.7rem 0 0;
-        font-size: clamp(2.7rem, 8vw, 4.5rem);
+        margin: 1.75rem 0 0;
+        font-size: clamp(2.6rem, 7vw, 3.75rem);
         font-weight: 600;
-        letter-spacing: -0.035em;
+        letter-spacing: -0.02em;
         line-height: 1;
       }
 
-      .tagline {
-        margin: 1.15rem 0 0;
-        max-width: 34ch;
-        font-size: clamp(1.02rem, 2.4vw, 1.2rem);
-        line-height: 1.55;
-        color: var(--muted);
-        text-wrap: balance;
-      }
-
-      /*
-       * Frosted so it reads as sitting on the vault screenshot rather than on a
-       * card of its own. Starts hidden and is only revealed once a real number
-       * arrives — see the script at the end of the body.
-       */
-      .counter {
-        margin: 1.9rem 0 0;
-        display: inline-flex;
-        align-items: center;
-        gap: 0.5rem;
-        padding: 0.42rem 0.9rem 0.42rem 0.72rem;
-        border-radius: 999px;
-        font-size: 0.875rem;
-        background: rgba(255, 255, 255, 0.55);
-        border: 1px solid rgba(255, 255, 255, 0.72);
-        box-shadow: 0 1px 2px rgba(20, 21, 28, 0.05), 0 10px 24px rgba(20, 21, 28, 0.08);
-        backdrop-filter: blur(14px) saturate(150%);
-        -webkit-backdrop-filter: blur(14px) saturate(150%);
-        animation: counter-in 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-      }
-
-      .counter[hidden] { display: none; }
-
-      /* Tightens the gap only when the pill is actually there. */
-      .counter:not([hidden]) + .actions { margin-top: 1.6rem; }
-
-      .counter__pulse {
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
-        background: #2f9e68;
-        animation: counter-pulse 2.6s ease-out infinite;
-      }
-
-      /* tabular-nums so the digits do not jitter while counting up. */
-      .counter__value {
-        font-variant-numeric: tabular-nums;
-        font-weight: 650;
-        letter-spacing: -0.01em;
-      }
-
-      .counter__label { color: var(--muted); }
-
-      @keyframes counter-in {
-        from { opacity: 0; transform: translateY(7px) scale(0.97); }
-        to { opacity: 1; transform: none; }
-      }
-
-      @keyframes counter-pulse {
-        0% { box-shadow: 0 0 0 0 rgba(47, 158, 104, 0.5); }
-        70% { box-shadow: 0 0 0 7px rgba(47, 158, 104, 0); }
-        100% { box-shadow: 0 0 0 0 rgba(47, 158, 104, 0); }
-      }
-
-      /*
-       * Two ways in, given equal room. Only one of them is an installer: the dashed
-       * outline is what says "this one hands you a repo, not a download" without
-       * needing a sentence to explain itself.
-       */
+      /* Always one row: the two boxes share it equally and shrink together. */
       .actions {
-        margin-top: 2.5rem;
+        margin-top: 2.25rem;
         display: flex;
-        flex-wrap: wrap;
-        justify-content: center;
-        align-items: stretch;
-        gap: 0.9rem;
+        gap: 0.65rem;
+        width: 100%;
+        max-width: 36rem;
       }
 
-      .btn {
-        /* A fixed basis rather than min-width: the two boxes match to the pixel
-           instead of each sizing itself to its own label. */
-        flex: 0 0 16rem;
+      .actions .box {
+        flex: 1 1 0;
+        min-width: 0;
+        padding: 1rem 0.25rem;
+        font-size: clamp(0.85rem, 3.7vw, 1.3rem);
+      }
+
+      /* The intro. A Mac desktop with Bedrock's tile docked top right; the tile opens the real
+         app (site/app, in a frame) on the app's own film's clock; then the window grows over
+         the whole screen, its dots spreading to the page's, while the tile comes to the middle
+         and the boxes fall into it one after another. */
+      .intro header, .intro h1, .intro .actions { opacity: 0; }
+      .intro .mark { visibility: hidden; }
+
+      .intro body::before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        z-index: 9;
+        background: #25364a url("wall.jpg") center / cover no-repeat;
+      }
+      .demo-shade, .demo-win, .demo-tile { position: fixed; }
+      .demo-shade { z-index: 10; border-radius: 16px; transform-origin: 0 0; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.22), 0 10px 32px rgba(0, 0, 0, 0.26); }
+      .demo-ground, .demo-fly { position: fixed; inset: 0; }
+      .demo-ground {
+        z-index: 10;
+        background-color: var(--bg);
+        background-image: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--ink) 22%, var(--bg)) calc(var(--z, 1) * 1px), transparent calc(var(--z, 1) * 1px + 0.6px));
+      }
+      .demo-fly { z-index: 11; pointer-events: none; }
+      .demo-fly div {
+        position: absolute;
+        box-sizing: border-box;
         display: flex;
-        flex-direction: column;
         align-items: center;
         justify-content: center;
-        padding: 1rem 1.5rem;
-        /* Transparent on the solid button too, so both boxes measure the same. */
-        border: 1.5px dashed transparent;
-        border-radius: 14px;
-        font-size: 1.05rem;
-        font-weight: 600;
-        letter-spacing: -0.01em;
-        text-decoration: none;
-        transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease,
-          border-color 0.15s ease;
+        text-align: center;
+        line-height: 1.17;
+        white-space: pre-line;
+        will-change: transform, opacity;
       }
+      .demo-win { z-index: 11; pointer-events: none; transform-origin: 0 0; clip-path: inset(0 round 16px); }
+      .demo-win iframe { display: block; width: 100%; height: 100%; border: 0; }
+      .demo-lights { position: absolute; left: 14px; top: 11px; display: flex; gap: 8px; transition: opacity 0.2s ease; }
+      .demo-lights i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.18); }
+      .demo-tile { z-index: 12; }
+      .demo-tile svg { display: block; width: 100%; height: 100%; }
+      .mark, .demo-tile svg { border-radius: 7%; }
 
-      .btn:hover { transform: translateY(-2px); }
-      .btn:active { transform: translateY(0); }
-
-      .btn .sub { margin-top: 0.15rem; font-size: 0.76rem; font-weight: 500; opacity: 0.62; }
-
-      .btn--mac {
-        background: #17181c;
-        color: #fff;
-        box-shadow: 0 10px 26px rgba(20, 21, 28, 0.26);
-      }
-
-      .btn--mac:hover { box-shadow: 0 16px 36px rgba(20, 21, 28, 0.34); }
-      .btn--mac:active { box-shadow: 0 7px 18px rgba(20, 21, 28, 0.28); }
-
-      .btn--win { border-color: rgba(22, 23, 27, 0.42); color: var(--ink); }
-      .btn--win:hover { border-color: rgba(22, 23, 27, 0.72); background: rgba(22, 23, 27, 0.05); }
-
-      /* Once they stack, the installer belongs on top whatever the source order is. */
-      @media (max-width: 34rem) {
-        .btn { flex: 1 1 100%; }
-        .btn--mac { order: -1; }
-      }
-
-
-
-      a:focus-visible, .download:focus-visible {
-        outline: 2px solid rgba(22, 23, 27, 0.75);
-        outline-offset: 3px;
-      }
-
-      @media (prefers-reduced-motion: reduce) {
-        * { transition: none !important; }
-        /* The counter reveal and its pulse are animations, not transitions, so
-           the rule above does not reach them. Collapsing the duration lands them
-           on their final frame immediately. */
-        *, *::before, *::after {
-          animation-duration: 0.01ms !important;
-          animation-iteration-count: 1 !important;
-        }
-      }
+      a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
     </style>
   </head>
   <body>
-    <div class="backdrop"></div>
-
     <header>
-      <a class="wordmark" href="/">Bedrock</a>
-      <nav>
-        <a href="https://github.com/Novelty-Labs-Stuhi/bedrock" target="_blank" rel="noopener">GitHub</a>
-      </nav>
+      <a class="box github" href="https://github.com/Novelty-Labs-Stuhi/bedrock" target="_blank" rel="noopener">
+        GitHub
+        <span class="stars" id="stars" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l2.8 5.8 6.2.9-4.5 4.4 1.1 6.3-5.6-3-5.6 3 1.1-6.3L3 9.700l6.200-.9z"/></svg>
+          <span id="starCount"></span>
+        </span>
+      </a>
     </header>
 
     <main>
-      <img class="mark" src="icon.png" alt="" width="132" height="132" />
+      <svg class="mark" viewBox="100 100 824 824" role="img" aria-label="Bedrock">
+        <rect x="100" y="100" width="824" height="824" fill="#17181b"/>
+        <g transform="translate(413 413) scale(0.5)">
+          <path d="M298 298L472 442L726 372M472 442L298 610M472 442L683 646L458 726" stroke="#f2efe8" stroke-width="26" fill="none"/>
+          <g fill="#f2efe8"><circle cx="298" cy="298" r="48"/><circle cx="472" cy="442" r="90"/><circle cx="726" cy="372" r="48"/><circle cx="298" cy="610" r="48"/><circle cx="683" cy="646" r="90"/><circle cx="458" cy="726" r="48"/></g>
+        </g>
+      </svg>
       <h1>Bedrock</h1>
-      <p class="tagline">
-        A markdown vault whose graph is the place you work — spatial, durable, plain files.
-      </p>
-      <!--
-        Hidden until the count is fetched, then shown whatever it says — zero is
-        the truth until someone downloads, and a fabricated floor is worse. Only
-        a missing or unreachable count leaves no trace.
-      -->
-      <p class="counter" id="counter" hidden>
-        <span class="counter__pulse" aria-hidden="true"></span>
-        <span class="counter__value" id="counterValue">0</span>
-        <span class="counter__label">downloads</span>
-      </p>
       <div class="actions">
-        <!-- No Windows installer is published: the repo, and building it, is the honest answer. -->
-        <a
-          class="btn btn--win"
-          href="https://github.com/Novelty-Labs-Stuhi/bedrock"
-          target="_blank"
-          rel="noopener"
-        >
-          Download for Windows
-          <span class="sub">(cli)</span>
-        </a>
         <!-- Through the site, not straight to the bucket: the redirect is the download counter. -->
-        <a class="btn btn--mac" href="/download/mac">Download for Mac</a>
+        <a class="box box--solid" href="/download/mac">Download for Mac</a>
+        <!-- No Windows installer is published: the repo, and building it, is the honest answer. -->
+        <a class="box" href="https://github.com/Novelty-Labs-Stuhi/bedrock" target="_blank" rel="noopener">Download for Windows</a>
       </div>
     </main>
 
     <script>
-      /*
-       * counts.json is published by scripts/publish-count.sh and served through
-       * the site's own /counts.json route, so this is a same-origin fetch with no
-       * CORS to configure. Everything here fails quietly: the pill simply never
-       * appears if the count is missing, unreachable or still zero.
-       */
+      // The intro: see the styles above. The app in the frame is the real one, given the
+      // Seasonality graph (demo.json) through the bridge Electron would otherwise be.
       (function () {
-        var pill = document.getElementById('counter');
-        var out = document.getElementById('counterValue');
-        if (!pill || !out || !window.fetch) return;
+        var root = document.documentElement;
+        var mark = document.querySelector('.mark');
+        if (!root.classList.contains('intro')) return;
+        var made = [], over = false;
+        var finish = function () {
+          if (over) return;
+          over = true;
+          root.classList.remove('intro');
+          made.forEach(function (e) { e.remove(); });
+        };
+        if (!mark || !mark.animate || !window.fetch) return finish();
 
-        var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var W = window.innerWidth, H = window.innerHeight, small = W < 640;
+        var bar = 0, t = 44, big = small ? 56 : 68;
+        // The window: in the middle of the screen, most of it.
+        var side = small ? 10 : Math.max(20, W * 0.035), gap = small ? 40 : Math.max(20, H * 0.045);
+        var win = { x: side, y: gap, w: W - 2 * side, h: H - 2 * gap };
+        // The tile sits where the window's top right corner will be: the window reaches out from it
+        // (v2/electron/main.cjs: placeFrom).
+        var shut = { x: win.x + win.w - big, y: win.y, w: big, h: big };
+        // The switch's place in the window (v2/src/style.css .flip).
+        var corner = { x: win.x + win.w - 12 - big, y: win.y + win.h - 12 - big, w: big, h: big };
+        var end = mark.getBoundingClientRect();
+        var home = { x: end.left, y: end.top, w: end.width, h: end.height };
+        var px = function (r) { return { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' }; };
+        var add = function (cls, r, html) {
+          var e = document.createElement('div');
+          e.className = cls;
+          e.setAttribute('aria-hidden', 'true');
+          if (r) Object.assign(e.style, px(r));
+          if (html) e.innerHTML = html;
+          document.body.appendChild(e);
+          made.push(e);
+          return e;
+        };
+        var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
 
-        function show(total) {
-          out.textContent = total.toLocaleString('en-US');
-          pill.hidden = false;
-          if (still || total < 2) return;
+        var shade = add('demo-shade', win);
+        var fit = function (r) { return 'translate(' + (r.x - win.x) + 'px, ' + (r.y - win.y) + 'px) scale(' + r.w / win.w + ', ' + r.h / win.h + ')'; };
+        shade.style.transform = fit(shut);
+        shade.style.opacity = 0;
+        var wrap = add('demo-win', win);
+        var closed = 'inset(0px 0px ' + (win.h - big) + 'px ' + (win.w - big) + 'px round ' + big * 0.07 + 'px)';
+        wrap.style.clipPath = closed;
+        wrap.style.opacity = 0;
+        var tile = add('demo-tile', shut);
+        tile.appendChild(mark.cloneNode(true)).removeAttribute('class');
 
-          // Count up from a little below so the pill lands on its number rather
-          // than arriving at it — starting from 0 reads as a loading state.
-          var from = Math.max(0, total - Math.min(total, Math.ceil(total * 0.25) + 8));
-          var start = performance.now();
-          (function step(now) {
-            var t = Math.min(1, (now - start) / 900);
-            var eased = 1 - Math.pow(1 - t, 3);
-            out.textContent = Math.round(from + (total - from) * eased).toLocaleString('en-US');
-            if (t < 1) requestAnimationFrame(step);
-          })(start);
-        }
+        // The bridge: what Electron's preload gives the page, cut down to the unfold.
+        var staged;
+        var onStaged = new Promise(function (r) { staged = r; });
+        var data = fetch('demo.json').then(function (r) { return r.json(); });
+        var nothing = function () { return Promise.resolve(); };
+        window.bedrockDemo = function () {
+          return {
+            load: function () { return data; },
+            saveText: nothing, saveLayout: nothing, fit: nothing, stage: nothing, close: nothing,
+            settings: function () { return Promise.resolve({ look: 'flat', bg: '#f2efe8', node: '#17181b', shape: 'box', name: 'inside', pattern: 'dots' }); },
+            plan: function () { return Promise.resolve({ target: { x: 0, y: 0, width: win.w, height: win.h }, home: { x: 0, y: 0 } }); },
+            onUnfold: function (fn) { setTimeout(fn, 0); },
+            unfold: function () { staged(); return Promise.resolve(); }
+          };
+        };
+        var frame = document.createElement('iframe');
+        frame.tabIndex = -1;
+        frame.src = 'app/index.html';
+        wrap.appendChild(frame);
+        var lights = document.createElement('div');
+        lights.className = 'demo-lights';
+        lights.innerHTML = '<i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i>';
+        wrap.appendChild(lights);
 
-        fetch('/counts.json', { cache: 'no-store' })
+        var wall = new Promise(function (r) {
+          var img = new Image();
+          img.onload = img.onerror = r;
+          img.src = 'wall.jpg';
+          setTimeout(r, 1500);
+        });
+        var inFrame = function (css) {
+          var st = frame.contentDocument.createElement('style');
+          st.textContent = css;
+          frame.contentDocument.head.appendChild(st);
+        };
+        setTimeout(function () { if (!playing) finish(); }, 6000);
+        var playing = false;
+
+        Promise.all([onStaged, wall, wait(350)]).then(async function () {
+          if (over) return;
+          playing = true;
+          // The tile on the page is the switch all the way: the app's own stays out of sight.
+          inFrame('.flip { visibility: hidden !important; }');
+          var cy = frame.contentDocument.getElementById('graph')._cyreg.cy;
+          // A point the frame's cytoscape will take: it only accepts plain objects made in its own page.
+          var own = function (o) { return frame.contentWindow.Object.assign(new frame.contentWindow.Object(), o); };
+          // Close up, at the app's own scale: of every place the window could look at the graph, the
+          // one with the most boxes in view and nothing — no box, no line — under the switch.
+          var tasks = cy.nodes('.task').toArray(), lines = cy.edges().toArray();
+          var boxes = tasks.map(function (n) { return n.boundingBox(); });
+          var segs = lines.map(function (e) { return [e.source().position(), e.target().position()]; });
+          var crosses = function (a, b, r) {
+            var t0 = 0, t1 = 1, dx = b.x - a.x, dy = b.y - a.y;
+            var cut = [[-dx, a.x - r.x1], [dx, r.x2 - a.x], [-dy, a.y - r.y1], [dy, r.y2 - a.y]];
+            for (var i = 0; i < 4; i++) {
+              var p = cut[i][0], q = cut[i][1];
+              if (p === 0) { if (q < 0) return false; continue; }
+              var u = q / p;
+              if (p < 0) { if (u > t1) return false; if (u > t0) t0 = u; }
+              else { if (u < t0) return false; if (u < t1) t1 = u; }
+            }
+            return true;
+          };
+          var all = cy.elements().boundingBox();
+          // The switch goes in the clear ground beside the open "100€ brightdata…" note, if the graph has it.
+          var star = boxes[tasks.findIndex(function (n) { return /^100€/.test(n.data('label') || ''); })];
+          var look = function (z, must) {
+            var vw = cy.width() / z, vh = cy.height() / z, keep = (12 + big + 16) / z, best = null;
+            for (var i = 0; i <= 80; i++) for (var j = 0; j <= 80; j++) {
+              var x = all.x1 - vw * 0.5 + all.w * i / 80, y = all.y1 - vh * 0.5 + all.h * j / 80;
+              var r = { x1: x + vw - keep, y1: y + vh - keep, x2: x + vw, y2: y + vh };
+              if (boxes.some(function (k) { return k.x2 > r.x1 && k.x1 < r.x2 && k.y2 > r.y1 && k.y1 < r.y2; })) continue;
+              if (segs.some(function (g) { return crosses(g[0], g[1], r); })) continue;
+              var seen = must ? -Math.hypot((r.x1 + r.x2) / 2 - (must.x1 + must.x2) / 2, (r.y1 + r.y2) / 2 - (must.y1 + must.y2) / 2) : boxes.filter(function (k) { return k.x1 > x && k.x2 < x + vw && k.y1 > y && k.y2 < y + vh; }).length;
+              if (must && !(must.x1 > x && must.x2 < x + vw && must.y1 > y && must.y2 < y + vh)) continue;
+              if (!best || seen > best.seen) best = { seen: seen, x: x, y: y };
+            }
+            return best;
+          };
+          for (var z = small ? 0.8 : 1, spot = null; !(spot = look(z, star) || look(z)) && z > 0.3; z *= 0.9);
+          if (spot) {
+            cy.zoom(z);
+            cy.pan(own({ x: -spot.x * z, y: -spot.y * z }));
+          }
+          await wait(60);
+
+          // The app's own film (v2/src/bubble.ts): the window, already laid out, uncovered from the
+          // tile's rectangle to its own, its shadow scaled with it, the switch riding to its corner.
+          var film = { duration: 520, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', fill: 'forwards' };
+          var opening = wrap.animate([{ clipPath: closed, opacity: 0 }, { opacity: 1, offset: 0.06 }, { clipPath: 'inset(0px 0px 0px 0px round 16px)', opacity: 1 }], film);
+          var shadow = shade.animate([{ transform: fit(shut), opacity: 0 }, { opacity: 1, offset: 0.06 }, { transform: fit(win), opacity: 1 }], film);
+          await tile.animate([px(shut), px(corner)], film).finished;
+          await wait(550);
+
+          // The window grows over the whole screen. None of it is drawn by the graph any more, so
+          // nothing is laid out or painted again per frame: the ground is a sheet on this page that
+          // takes over the window's dots exactly and spreads them to the page's own; the boxes are
+          // copies on this page that the browser moves by itself.
+          var fdoc = frame.contentDocument, fwin = frame.contentWindow;
+          var z = cy.zoom(), box = fdoc.getElementById('graph').getBoundingClientRect();
+          var travel = 480, out = { duration: travel, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', fill: 'forwards' };
+          var cut = 'inset(' + win.y + 'px ' + (W - win.x - win.w) + 'px ' + (H - win.y - win.h) + 'px ' + win.x + 'px round 16px)';
+          var whole = 'inset(0px 0px 0px 0px round 0px)';
+
+          var ground = add('demo-ground');
+          document.body.insertBefore(ground, wrap);
+          var dots = fdoc.querySelector('.mesh .v'), mesh = fdoc.querySelector('.mesh').getBoundingClientRect();
+          var was = fwin.getComputedStyle(dots), p0 = was.backgroundPosition.split(' ').map(parseFloat);
+          var g0 = { clipPath: cut, backgroundSize: was.backgroundSize, backgroundPosition: (win.x + mesh.left + p0[0]) + 'px ' + (win.y + mesh.top + p0[1]) + 'px' };
+          var g1 = { clipPath: whole, backgroundSize: '28px 28px', backgroundPosition: '0px 0px' };
+          try {
+            CSS.registerProperty({ name: '--z', syntax: '<number>', inherits: true, initialValue: '1' });
+            g0['--z'] = z;
+            g1['--z'] = 1;
+          } catch (e) {}
+
+          // Every box in sight, copied as it stands.
+          var layer = add('demo-fly');
+          var fx = win.x + box.left, fy = win.y + box.top;
+          var from = { x: corner.x + corner.w / 2, y: corner.y + corner.h / 2 };
+          var boxesNow = cy.nodes('.task').toArray().map(function (n) {
+            var r = n.renderedPosition();
+            return { n: n, x: fx + r.x, y: fy + r.y, w: n.renderedOuterWidth(), h: n.renderedOuterHeight() };
+          }).filter(function (o) {
+            return o.x + o.w / 2 > win.x && o.x - o.w / 2 < win.x + win.w && o.y + o.h / 2 > fy && o.y - o.h / 2 < win.y + win.h;
+          }).sort(function (a, b) { return Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y); });
+          boxesNow.forEach(function (o) {
+            var e = o.el = document.createElement('div'), st = function (k) { return o.n.style(k); };
+            e.textContent = o.n.data('label') || st('label');
+            Object.assign(e.style, {
+              // At the graph's own size and scaled to its zoom, as the graph draws it, so the type sets the same.
+              left: o.x - o.w / z / 2 + 'px', top: o.y - o.h / z / 2 + 'px', width: o.w / z + 'px', height: o.h / z + 'px',
+              transform: 'scale(' + z + ')',
+              background: st('background-color'), color: st('color'),
+              border: parseFloat(st('border-width')) + 'px solid ' + st('border-color'),
+              fontSize: st('font-size'), fontWeight: st('font-weight')
+            });
+            layer.appendChild(e);
+          });
+
+          // The swap, in one frame: the copies and the sheet are up, the graph's own are out.
+          inFrame('html, body, .app, #graph { background: transparent !important; } .mesh { display: none !important; }' +
+            ' .app > :not(#graph) { transition: opacity 0.18s ease !important; opacity: 0 !important; }');
+          lights.style.opacity = 0;
+          cy.nodes().style('opacity', 0);
+          cy.edges().animate({ style: { opacity: 0 } }, { duration: 140 });
+
+          ground.animate([g0, g1], out);
+          layer.animate([{ clipPath: cut }, { clipPath: whole }], out);
+          shade.animate([Object.assign({ borderRadius: '16px', opacity: 1 }, px(win)), Object.assign({ borderRadius: '0px', opacity: 0 }, px({ x: 0, y: 0, w: W, h: H }))], out);
+          tile.animate([px(corner), px(home)], out);
+
+          // The boxes go into the mark while it travels: the ones nearest its corner first, each
+          // shrinking, then speeding up, aimed at wherever the mark will be at that moment.
+          var bezier = function (x1, y1, x2, y2) {
+            return function (x) {
+              for (var lo = 0, hi = 1, t = 0.5, i = 0; i < 24; i++) {
+                t = (lo + hi) / 2;
+                if (3 * (1 - t) * (1 - t) * t * x1 + 3 * (1 - t) * t * t * x2 + t * t * t < x) lo = t; else hi = t;
+              }
+              return 3 * (1 - t) * (1 - t) * t * y1 + 3 * (1 - t) * t * t * y2 + t * t * t;
+            };
+          };
+          var ease = bezier(0.65, 0, 0.35, 1), mix = function (a, b, k) { return a + (b - a) * k; };
+          var spread = 460, fall = 360, step = spread / Math.max(1, boxesNow.length);
+          boxesNow.forEach(function (o, k) {
+            var d = k * step, frames = [];
+            for (var i = 0; i <= 14; i++) {
+              var q = i / 14, e = ease(Math.min(1, (d + q * fall) / travel)), g = q * q * q;
+              var tx = mix(corner.x, home.x, e) + mix(corner.w, home.w, e) / 2, ty = mix(corner.y, home.y, e) + mix(corner.h, home.h, e) / 2;
+              frames.push({
+                offset: q,
+                transform: 'translate(' + (tx - o.x) * g + 'px, ' + (ty - o.y) * g + 'px) scale(' + z * (1 - 0.88 * q * q) + ')',
+                opacity: q > 0.9 ? (1 - q) / 0.1 : 1
+              });
+            }
+            o.el.animate(frames, { delay: d, duration: fall, fill: 'both' });
+          });
+
+          // The mark is home: the page is there at once, under the boxes still on their way in.
+          await wait(travel);
+          root.classList.remove('intro');
+          ground.remove();
+          shade.remove();
+          wrap.remove();
+          await wait(Math.max(0, spread + fall - travel) + 40);
+          finish();
+        }).catch(finish);
+      })();
+    </script>
+
+    <script>
+      // The star count shows only once GitHub answers; otherwise the box just says GitHub.
+      (function () {
+        var wrap = document.getElementById('stars');
+        var out = document.getElementById('starCount');
+        if (!wrap || !out || !window.fetch) return;
+        fetch('https://api.github.com/repos/Novelty-Labs-Stuhi/bedrock')
           .then(function (r) { return r.ok ? r.json() : null; })
           .then(function (data) {
-            // Shown whenever a real count came back, zero included. Only a
-            // missing or unreachable count leaves the pill hidden.
-            if (data && typeof data.total === 'number') show(data.total);
+            if (!data || typeof data.stargazers_count !== 'number') return;
+            out.textContent = data.stargazers_count.toLocaleString('en-US');
+            wrap.hidden = false;
           })
           .catch(function () {});
       })();
