@@ -6,7 +6,6 @@
     <title>Bedrock</title>
     <meta name="description" content="Download Bedrock." />
     <link rel="icon" href="icon.png" />
-    <link rel="preload" as="image" href="wall.jpg" />
     <link rel="apple-touch-icon" href="icon.png" />
     <meta property="og:title" content="Bedrock" />
     <meta property="og:description" content="Download Bedrock." />
@@ -28,10 +27,6 @@
 
       body {
         margin: 0;
-        min-height: 100vh;
-        min-height: 100dvh;
-        display: flex;
-        flex-direction: column;
         color: var(--ink);
         background-color: var(--bg);
         /* The app's own ground in Ink (v2/src/style.css .mesh .v), so its window can become the page. */
@@ -41,6 +36,14 @@
       }
 
       a { color: inherit; text-decoration: none; }
+
+      /* The first screen: the mark, the name, the downloads. The rest is below it. */
+      .hero {
+        min-height: 100vh;
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+      }
 
       header {
         display: flex;
@@ -96,21 +99,67 @@
         display: flex;
         gap: 0.65rem;
         width: 100%;
-        max-width: 36rem;
+        max-width: 26rem;
       }
+
+      .tagline {
+        margin: 0.6rem 0 0;
+        font-size: clamp(1rem, 3.6vw, 1.25rem);
+        text-align: center;
+        opacity: 0.7;
+      }
+
+      /* What it looks like: words on one side, the real thing in a plain ink frame on the other,
+         the sides swapping from one to the next. One column when there is no room for two. */
+      .shot {
+        margin: 0 auto;
+        padding: 0 clamp(1rem, 4vw, 2.5rem) clamp(4.5rem, 13vh, 8.5rem);
+        max-width: 76rem;
+        display: grid;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+        gap: clamp(1.5rem, 4vw, 3.5rem);
+        align-items: start;
+      }
+      .shot:nth-of-type(even) { grid-template-columns: minmax(0, 8fr) minmax(0, 5fr); }
+      .shot:nth-of-type(even) .words { order: 2; }
+      .shot h2 {
+        margin: 0 0 0.9rem;
+        font-size: clamp(1.4rem, 2.6vw, 2rem);
+        font-weight: 600;
+        letter-spacing: -0.015em;
+        line-height: 1.15;
+      }
+      .shot p {
+        margin: 0;
+        font-size: clamp(1rem, 1.3vw, 1.1rem);
+        line-height: 1.55;
+        opacity: 0.75;
+      }
+      .shot img {
+        display: block;
+        width: 100%;
+        height: auto;
+        border: 1.5px solid var(--ink);
+        background: var(--ink);
+      }
+      @media (max-width: 760px) {
+        .shot, .shot:nth-of-type(even) { grid-template-columns: minmax(0, 1fr); }
+        .shot:nth-of-type(even) .words { order: 0; }
+      }
+      .intro { overflow: hidden; }
 
       .actions .box {
         flex: 1 1 0;
         min-width: 0;
-        padding: 1rem 0.25rem;
-        font-size: clamp(0.85rem, 3.7vw, 1.3rem);
+        padding: 0.7rem 0.25rem;
+        font-size: clamp(0.8rem, 3.2vw, 1rem);
       }
 
-      /* The intro. A Mac desktop with Bedrock's tile docked top right; the tile opens the real
-         app (site/app, in a frame) on the app's own film's clock; then the window grows over
-         the whole screen, its dots spreading to the page's, while the tile comes to the middle
-         and the boxes fall into it one after another. */
-      .intro header, .intro h1, .intro .actions { opacity: 0; }
+      /* The intro. A dark screen with Bedrock's mark where the page will have it; the mark slides
+         to the bottom right, opening the real app (site/app, in a frame) out of itself as it
+         goes; then it slides back, the boxes falling into it one after another, while the
+         window's ground spreads over the whole screen and is the page. */
+      .intro header, .intro h1, .intro .tagline, .intro .actions { opacity: 0; }
       .intro .mark { visibility: hidden; }
 
       .intro body::before {
@@ -118,7 +167,7 @@
         position: fixed;
         inset: 0;
         z-index: 9;
-        background: #25364a url("wall.jpg") center / cover no-repeat;
+        background: var(--ink);
       }
       .demo-shade, .demo-win, .demo-tile { position: fixed; }
       .demo-shade { z-index: 10; border-radius: 16px; transform-origin: 0 0; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.22), 0 10px 32px rgba(0, 0, 0, 0.26); }
@@ -152,6 +201,7 @@
     </style>
   </head>
   <body>
+    <div class="hero">
     <header>
       <a class="box github" href="https://github.com/Novelty-Labs-Stuhi/bedrock" target="_blank" rel="noopener">
         GitHub
@@ -171,6 +221,7 @@
         </g>
       </svg>
       <h1>Bedrock</h1>
+      <p class="tagline">Your agents and their context, on one graph.</p>
       <div class="actions">
         <!-- Through the site, not straight to the bucket: the redirect is the download counter. -->
         <a class="box box--solid" href="/download/mac">Download for Mac</a>
@@ -178,6 +229,36 @@
         <a class="box" href="https://github.com/Novelty-Labs-Stuhi/bedrock" target="_blank" rel="noopener">Download for Windows</a>
       </div>
     </main>
+    </div>
+
+    <section class="shot">
+      <div class="words">
+        <h2>Every task a box, every dependency a line.</h2>
+        <p>Lay a project out the way you think about it. Each piece of work is a box; a line says one thing has to happen before another. Drag them where they make sense, and the whole plan stays in front of you instead of buried in a list. Underneath it is a plain text file you can read anywhere.</p>
+      </div>
+      <img src="shots/graph.jpg" width="1354" height="1130" loading="lazy" alt="A Bedrock window: the Seasonality graph, tasks as boxes joined by lines, on a dotted paper ground.">
+    </section>
+    <section class="shot">
+      <div class="words">
+        <h2>In whatever look you like.</h2>
+        <p>One colour for the boxes, one for the ground, and it is yours. Pick from the looks that come with it, light or dark, square or rounded, dots or a clean sheet, or set your own two colours. Every graph follows, so the app sits quietly next to whatever else is on your screen.</p>
+      </div>
+      <img src="shots/looks.jpg" width="1350" height="1106" loading="lazy" alt="The same app in a dark look with pale blue rounded boxes.">
+    </section>
+    <section class="shot">
+      <div class="words">
+        <h2>Put away, it is a tile on the edge of your screen.</h2>
+        <p>Bedrock is not another window to manage. Fold it and it becomes a small tile docked at the border of your screen, out of the way of your work. Click the tile and the graph unfolds right where you left it; click again and it is gone.</p>
+      </div>
+      <img src="shots/tile.jpg" width="582" height="254" loading="lazy" alt="Bedrock folded into a small tile under the menu bar.">
+    </section>
+    <section class="shot">
+      <div class="words">
+        <h2>Click a box and its agent's terminal opens.</h2>
+        <p>Attach a coding agent's session to the task it is working on. From then on the box is the way back in: click it and the terminal with that exact conversation comes to the front, context intact. Run a dozen agents at once and still know which one is doing what, and why.</p>
+      </div>
+      <img src="shots/terminal.jpg" width="2000" height="1299" loading="lazy" alt="A Mac desktop: a Bedrock graph and, beside it, the Terminal session of the agent attached to one of its boxes.">
+    </section>
 
     <script>
       // The intro: see the styles above. The app in the frame is the real one, given the
@@ -200,13 +281,12 @@
         // The window: in the middle of the screen, most of it.
         var side = small ? 10 : Math.max(20, W * 0.035), gap = small ? 40 : Math.max(20, H * 0.045);
         var win = { x: side, y: gap, w: W - 2 * side, h: H - 2 * gap };
-        // The tile sits where the window's top right corner will be: the window reaches out from it
-        // (v2/electron/main.cjs: placeFrom).
-        var shut = { x: win.x + win.w - big, y: win.y, w: big, h: big };
         // The switch's place in the window (v2/src/style.css .flip).
         var corner = { x: win.x + win.w - 12 - big, y: win.y + win.h - 12 - big, w: big, h: big };
         var end = mark.getBoundingClientRect();
         var home = { x: end.left, y: end.top, w: end.width, h: end.height };
+        // The mark starts where the page has it: the window reaches out from there.
+        var shut = home;
         var px = function (r) { return { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' }; };
         var add = function (cls, r, html) {
           var e = document.createElement('div');
@@ -225,10 +305,11 @@
         shade.style.transform = fit(shut);
         shade.style.opacity = 0;
         var wrap = add('demo-win', win);
-        var closed = 'inset(0px 0px ' + (win.h - big) + 'px ' + (win.w - big) + 'px round ' + big * 0.07 + 'px)';
+        var closed = 'inset(' + (shut.y - win.y) + 'px ' + (win.x + win.w - shut.x - shut.w) + 'px ' + (win.y + win.h - shut.y - shut.h) + 'px ' + (shut.x - win.x) + 'px round ' + shut.w * 0.07 + 'px)';
         wrap.style.clipPath = closed;
         wrap.style.opacity = 0;
         var tile = add('demo-tile', shut);
+        tile.style.opacity = 0;
         tile.appendChild(mark.cloneNode(true)).removeAttribute('class');
 
         // The bridge: what Electron's preload gives the page, cut down to the unfold.
@@ -250,17 +331,11 @@
         frame.tabIndex = -1;
         frame.src = 'app/index.html';
         wrap.appendChild(frame);
+        // A Mac window's three lights, so it reads as one.
         var lights = document.createElement('div');
         lights.className = 'demo-lights';
         lights.innerHTML = '<i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i>';
         wrap.appendChild(lights);
-
-        var wall = new Promise(function (r) {
-          var img = new Image();
-          img.onload = img.onerror = r;
-          img.src = 'wall.jpg';
-          setTimeout(r, 1500);
-        });
         var inFrame = function (css) {
           var st = frame.contentDocument.createElement('style');
           st.textContent = css;
@@ -269,7 +344,7 @@
         setTimeout(function () { if (!playing) finish(); }, 6000);
         var playing = false;
 
-        Promise.all([onStaged, wall, wait(350)]).then(async function () {
+        Promise.all([onStaged, wait(200)]).then(async function () {
           if (over) return;
           playing = true;
           // The tile on the page is the switch all the way: the app's own stays out of sight.
@@ -319,7 +394,9 @@
 
           // The app's own film (v2/src/bubble.ts): the window, already laid out, uncovered from the
           // tile's rectangle to its own, its shadow scaled with it, the switch riding to its corner.
-          var film = { duration: 520, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', fill: 'forwards' };
+          await tile.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out', fill: 'forwards' }).finished;
+          await wait(260);
+          var film = { duration: 820, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', fill: 'forwards' };
           var opening = wrap.animate([{ clipPath: closed, opacity: 0 }, { opacity: 1, offset: 0.06 }, { clipPath: 'inset(0px 0px 0px 0px round 16px)', opacity: 1 }], film);
           var shadow = shade.animate([{ transform: fit(shut), opacity: 0 }, { opacity: 1, offset: 0.06 }, { transform: fit(win), opacity: 1 }], film);
           await tile.animate([px(shut), px(corner)], film).finished;
@@ -331,7 +408,7 @@
           // copies on this page that the browser moves by itself.
           var fdoc = frame.contentDocument, fwin = frame.contentWindow;
           var z = cy.zoom(), box = fdoc.getElementById('graph').getBoundingClientRect();
-          var travel = 480, out = { duration: travel, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', fill: 'forwards' };
+          var travel = 640, out = { duration: travel, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', fill: 'forwards' };
           var cut = 'inset(' + win.y + 'px ' + (W - win.x - win.w) + 'px ' + (H - win.y - win.h) + 'px ' + win.x + 'px round 16px)';
           var whole = 'inset(0px 0px 0px 0px round 0px)';
 
@@ -395,7 +472,7 @@
             };
           };
           var ease = bezier(0.65, 0, 0.35, 1), mix = function (a, b, k) { return a + (b - a) * k; };
-          var spread = 460, fall = 360, step = spread / Math.max(1, boxesNow.length);
+          var spread = 600, fall = 440, step = spread / Math.max(1, boxesNow.length);
           boxesNow.forEach(function (o, k) {
             var d = k * step, frames = [];
             for (var i = 0; i <= 14; i++) {
