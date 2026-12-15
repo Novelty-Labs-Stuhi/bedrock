@@ -132,7 +132,8 @@ function watch(e, id, file) {
   const w = require("node:fs").watch(file, () => {
     clearTimeout(timer);
     timer = setTimeout(async () => {
-      if (!e.sender.isDestroyed()) e.sender.send("v2-context", id, await contextOf(file));
+      // The file was just written to: its agent is at work (the last word says so).
+      if (!e.sender.isDestroyed()) e.sender.send("v2-context", id, await contextOf(file), true);
     }, 300);
   });
   watched.set(id, w);
@@ -967,7 +968,7 @@ async function create() {
 
 // Settings: how every sticky is drawn, one file for them all.
 const SETTINGS = path.join(NOTES, "settings.json");
-const DEFAULTS = { look: "flat", bg: "#101113", node: "#e9e5da", shape: "round", name: "inside", pattern: "dots" };
+const DEFAULTS = { look: "flat", bg: "#101113", node: "#e9e5da", shape: "round", name: "inside", pattern: "dots", icons: "emoji" };
 const hex = (v, d) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v : d);
 const oneOf = (v, list, d) => (list.includes(v) ? v : d);
 /** Only what Settings can hold; anything else falls back to its default. */
@@ -976,6 +977,7 @@ const clean = (o = {}) => ({
   bg: hex(o.bg, DEFAULTS.bg),
   node: hex(o.node, DEFAULTS.node),
   shape: oneOf(o.shape, ["box", "round", "pill", "dot"], DEFAULTS.shape),
+  icons: oneOf(o.icons, ["off", "emoji"], DEFAULTS.icons),
   name: oneOf(o.name, ["inside", "below", "hover"], DEFAULTS.name),
   pattern: oneOf(o.pattern, ["mesh", "dots", "ruled", "none"], DEFAULTS.pattern),
 });

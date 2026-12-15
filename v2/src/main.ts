@@ -9,6 +9,10 @@ import { SIDE, Sticky } from "./sticky";
 import { createStore, type Choice } from "./store";
 import { ICONS, type Slice } from "./wheel";
 
+/** The emojis agents are told apart by, and the small marks a fork adds to its parent's. */
+const FACES = [..."😀😎🤓🥳😇🤠😴🤔😜🥸😤🤯🥶😈🤖👻👽🤡😺🙃😬🤩😷🤑🧐😵🤗🥹😏🫡"];
+const MARKS = [..."🌱🔥⭐🍀🌙💧🍄🌸⚡🍋🫐🌵"];
+
 async function start() {
   const root = document.getElementById("app")!;
   const store = createStore();
@@ -25,12 +29,75 @@ async function start() {
   /** Context in use per session id, as last read off its file (null: not on this machine). */
   const context = new Map<string, number | null>();
   const sessionFor = (t: Task) => sessionOf(sessions[key(t.text)]);
+  /**
+   * Each agent's emoji. A session has a face of its own; a fork carries the face of the session
+   * it came out of, with a small mark of its own beside it. Both are read off the ids, so they
+   * are the same every time; two sessions that land on one face take the next free one.
+   */
+  let faces: Map<string, string> | null = null;
+  const hash = (s: string): number => {
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+    return h >>> 0;
+  };
+  const faceOf = (root: string): string => {
+    if (!faces) {
+      faces = new Map();
+      const from = new Map<string, string>();
+      for (const s of Object.values(sessions)) if ("id" in s && s.from) from.set(s.id, s.from);
+      const taken = new Set<string>();
+      for (const s of Object.values(sessions)) {
+        const r = rootOf(sessionOf(s)!, from);
+        if (faces.has(r)) continue;
+        let i = hash(r) % FACES.length;
+        for (let n = 0; n < FACES.length && taken.has(FACES[i]); n++) i = (i + 1) % FACES.length;
+        taken.add(FACES[i]);
+        faces.set(r, FACES[i]);
+      }
+      // Read once per pass over the tasks; the sessions may have changed by the next.
+      queueMicrotask(() => (faces = null));
+      origin = from;
+    }
+    return faces.get(rootOf(root, origin)) ?? FACES[hash(root) % FACES.length];
+  };
+  let origin = new Map<string, string>();
+  const rootOf = (id: string, from: Map<string, string>): string => {
+    for (let n = 0; n < 50 && from.has(id); n++) id = from.get(id)!;
+    return id;
+  };
+  /** The session a session came out of, however many forks back: a session and its branches are one family. */
+  const familyOf = (id: string): string => {
+    faceOf(id);
+    return rootOf(id, origin);
+  };
+  const agent = (t: Task): { icon?: string; badge?: string } => {
+    const s = sessions[key(t.text)];
+    if (!s || look.icons !== "emoji") return {};
+    if ("id" in s) return { icon: faceOf(s.id), badge: s.from ? MARKS[hash(s.id) % MARKS.length] : undefined };
+    return { icon: faceOf(s.forkOf), badge: MARKS[hash(key(t.text)) % MARKS.length] };
+  };
   // Every node grey; the hover name still says how full its session's context is.
   const ring = (t: Task): Ring => {
     const id = sessionFor(t);
     if (!id) return { color: nodeColor };
     const tokens = context.get(id);
-    return { color: nodeColor, note: tokens == null ? "no session file" : `${Math.round(tokens / 1000)}k` };
+    return { color: nodeColor, note: tokens == null ? "no session file" : `${Math.round(tokens / 1000)}k`, session: familyOf(id), ...agent(t) };
+  };
+  /** Sessions written to a moment ago, and until when each counts as at work. */
+  const live = new Map<string, number>();
+  const WORKING = 10_000;
+  let liveTimer = 0;
+  const pulse = (): void => {
+    const now = Date.now();
+    for (const [id, until] of live) if (until <= now) live.delete(id);
+    const ids = new Set<string>();
+    for (const t of doc.tasks) {
+      const s = sessions[key(t.text)];
+      if (s && "id" in s && live.has(s.id)) ids.add(t.id);
+    }
+    graph.busy(ids);
+    clearTimeout(liveTimer);
+    if (live.size) liveTimer = window.setTimeout(pulse, Math.max(200, Math.min(...live.values()) - now + 50));
   };
   const dotRing = (t: Task) => ring(t).color;
   /** Reads the context of every session not read yet; the main process then reports changes. */
@@ -108,7 +175,7 @@ async function start() {
       const source = from ?? (k ? sessionOf(sessions[k]) : undefined);
       if (!k || !source) return;
       const fresh = crypto.randomUUID();
-      sessions[k] = { id: fresh };
+      sessions[k] = { id: fresh, from: source };
       resession();
       store.open({ id: fresh, fork: source });
     },
@@ -295,9 +362,12 @@ async function start() {
     const dir = await window.v2?.pickFolder?.();
     if (dir !== undefined) sticky.setFolder(dir);
   });
-  store.onContext((id, tokens) => {
+  store.onContext((id, tokens, working) => {
     context.set(id, tokens);
     recolor();
+    if (!working) return;
+    live.set(id, Date.now() + WORKING);
+    pulse();
   });
   measure();
   sticky.render(doc, edges(doc.tasks, links), dotRing);

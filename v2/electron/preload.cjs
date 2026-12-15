@@ -17,7 +17,7 @@ contextBridge.exposeInMainWorld("v2", {
   folder: () => ipcRenderer.invoke("v2-folder"),
   pickFolder: () => ipcRenderer.invoke("v2-pick-folder"),
   contexts: (ids) => ipcRenderer.invoke("v2-contexts", ids),
-  onContext: (fn) => ipcRenderer.on("v2-context", (_e, id, tokens) => fn(id, tokens)),
+  onContext: (fn) => ipcRenderer.on("v2-context", (_e, id, tokens, live) => fn(id, tokens, !!live)),
   onMode: (fn) => ipcRenderer.on("v2-mode", (_e, mode) => fn(mode)),
   onOrigin: (fn) => ipcRenderer.on("v2-origin", (_e, at) => fn(at)),
   tabs: () => ipcRenderer.invoke("v2-tabs"),

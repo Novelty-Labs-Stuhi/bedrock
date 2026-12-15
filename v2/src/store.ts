@@ -15,7 +15,7 @@ type Bridge = {
   folder?(): Promise<string | null>;
   pickFolder?(): Promise<string | null>;
   contexts?(ids: string[]): Promise<Record<string, number | null>>;
-  onContext?(fn: (id: string, tokens: number | null) => void): void;
+  onContext?(fn: (id: string, tokens: number | null, live: boolean) => void): void;
   onMode?(fn: (mode: "sticky" | "graph") => void): void;
   onOrigin?(fn: (at: { x: number; y: number }) => void): void;
   tabs?(): Promise<[Tab[], string | undefined]>;
@@ -61,7 +61,7 @@ export type Store = {
   saveGraph(layout: Layout, links: Links, sessions: Sessions): void;
   /** Context in use, in tokens, per session id (null: no such session on this machine). */
   contexts(ids: string[]): Promise<Record<string, number | null>>;
-  onContext(fn: (id: string, tokens: number | null) => void): void;
+  onContext(fn: (id: string, tokens: number | null, live: boolean) => void): void;
   open(how: Open): void;
   menu(opts: { has: boolean; done: boolean; current?: string; plug?: boolean }): Promise<Choice | null>;
 };

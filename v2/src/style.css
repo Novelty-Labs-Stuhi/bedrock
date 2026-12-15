@@ -449,3 +449,12 @@ ul.sorting .text { cursor: grabbing; }
 .look-flat .folder svg path { fill: currentColor; }
 .look-flat .folder svg path:first-child { opacity: 0.55; }
 .look-flat .folder.unset svg { opacity: 1; }
+
+/* The agents' emojis, over the graph's canvas: each follows its node, and bounces while its agent works. */
+.icons { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
+.icons span { position: absolute; left: 0; top: 0; font-size: 26px; line-height: 1; will-change: transform; transition: opacity 0.2s; }
+.icons b { display: block; font-weight: 400; }
+.icons i { position: absolute; right: -9px; bottom: -6px; font-size: 14px; font-style: normal; }
+.icons span.busy b { animation: agent-bob 1.3s ease-in-out infinite; }
+@keyframes agent-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3.5px); } }
+@media (prefers-reduced-motion: reduce) { .icons span.busy b { animation: none; } }

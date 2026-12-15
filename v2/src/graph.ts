@@ -52,7 +52,7 @@ export function boxFor(text: string): { label: string; w: number; h: number } {
 }
 
 /** A task's colour (its session's), and a word shown on hover (the context, e.g. "392k"). */
-export type Ring = { color: string; note?: string };
+export type Ring = { color: string; note?: string; icon?: string; badge?: string; session?: string };
 
 /** A node too small for its name, as Settings shapes it: the name goes under it, or shows on hover. */
 const SMALL: Record<Settings["shape"], { w: number; h: number }> = { box: { w: 16, h: 16 }, round: { w: 16, h: 16 }, pill: { w: 26, h: 14 }, dot: { w: 14, h: 14 } };
@@ -177,6 +177,13 @@ export class Graph {
   private how: How | undefined;
   /** How nodes are drawn, from Settings. */
   private look: Settings = DEFAULTS;
+  /** The agents' emojis: a layer over the canvas, one mark per node that has one. */
+  private icons: HTMLElement;
+  private marks = new Map<string, HTMLElement>();
+  /** The nodes whose agent is at work: their emoji bounces. */
+  private working = new Set<string>();
+  /** The session (with its branches) of the node under the cursor: a finished task shows its emoji only while one of theirs is. */
+  private pointed: string | null = null;
 
   constructor(
     private container: HTMLElement,
@@ -190,6 +197,8 @@ export class Graph {
       boxSelectionEnabled: false,
       autounselectify: true,
     });
+    this.icons = container.appendChild(Object.assign(document.createElement("div"), { className: "icons" }));
+    this.cy.on("render", () => this.mark());
     this.cy.on("tap", "node.task", (e) => {
       const n = e.target as NodeSingular;
       if (this.input) return this.input.blur();
@@ -226,10 +235,14 @@ export class Graph {
     this.cy.on("dragfree", "node", () => this.on.moved());
     this.cy.on("mouseover", "node.task", (e) => {
       e.target.addClass("hover");
+      this.pointed = (e.target.data("session") as string) || null;
+      this.mark();
       this.note(e.target as NodeSingular);
     });
     this.cy.on("mouseout", "node.task", (e) => {
       e.target.removeClass("hover");
+      this.pointed = null;
+      this.mark();
       this.note(null);
     });
     this.cy.on("viewport tapstart", () => this.note(null));
@@ -271,8 +284,9 @@ export class Graph {
           if (!folded) fresh.push(n);
         }
         const r = ring(t);
+        const icon = r.icon ?? "";
         const size = sizeFor(t.text, this.look);
-        n.data({ ...size, ...tone(this.look, r.color, t.done), r: cornerOf(this.look, size.h), text: t.text, note: r.note ?? "", key: key(t.text), color: r.color });
+        n.data({ ...size, ...tone(this.look, r.color, t.done), r: cornerOf(this.look, size.h), text: t.text, note: r.note ?? "", key: key(t.text), color: r.color, icon, badge: icon ? (r.badge ?? "") : "", session: r.session ?? "" });
         n.toggleClass("done", t.done);
       }
       this.cy.nodes(".task").filter((n) => !ids.has(n.id())).remove();
@@ -284,6 +298,47 @@ export class Graph {
     });
     // Made on the graph: it starts as faint as the draft it replaces, then fades up.
     if (fresh.length) requestAnimationFrame(() => fresh.forEach((n) => n.removeClass("fresh")));
+  }
+
+  /** Which nodes' agents are at work now. */
+  busy(ids: Set<string>): void {
+    this.working = ids;
+    this.mark();
+  }
+
+  /** Every emoji put where its node is drawn now: on its top right corner. */
+  private mark(): void {
+    const z = this.cy.zoom();
+    const seen = new Set<string>();
+    this.cy.nodes(".task").forEach((n) => {
+      const icon = n.data("icon") as string;
+      if (!icon) return;
+      seen.add(n.id());
+      let m = this.marks.get(n.id());
+      if (!m) {
+        m = document.createElement("span");
+        m.append(document.createElement("b"), document.createElement("i"));
+        this.icons.append(m);
+        this.marks.set(n.id(), m);
+      }
+      const [face, badge] = [m.firstElementChild!, m.lastElementChild!];
+      if (face.textContent !== icon) face.textContent = icon;
+      const b = (n.data("badge") as string) || "";
+      if (badge.textContent !== b) badge.textContent = b;
+      const p = n.renderedPosition();
+      const x = p.x + n.renderedWidth() / 2;
+      const y = p.y - n.renderedHeight() / 2;
+      m.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${z})`;
+      const resting = n.hasClass("done") && n.data("session") !== this.pointed;
+      const hidden = resting || n.hasClass("folded") || n.hasClass("fresh") || n.hasClass("editing");
+      m.style.opacity = hidden ? "0" : String(n.style("opacity"));
+      m.classList.toggle("busy", this.working.has(n.id()));
+    });
+    for (const [id, m] of this.marks) {
+      if (seen.has(id)) continue;
+      m.remove();
+      this.marks.delete(id);
+    }
   }
 
   /** The colours changed in Settings: the stylesheet is read off the page again. */
