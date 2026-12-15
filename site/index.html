@@ -6,7 +6,6 @@
     <title>Bedrock</title>
     <meta name="description" content="Download Bedrock." />
     <link rel="icon" href="icon.png" />
-    <link rel="preload" as="image" href="wall.jpg" />
     <link rel="apple-touch-icon" href="icon.png" />
     <meta property="og:title" content="Bedrock" />
     <meta property="og:description" content="Download Bedrock." />
@@ -14,7 +13,12 @@
     <meta property="og:type" content="website" />
     <meta name="theme-color" content="#f2efe8" />
     <script>
-      if (!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) document.documentElement.classList.add('intro');
+      if (!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+        document.documentElement.classList.add('intro');
+        // The intro plays on the first screen: a reload starts at the top, not where the page was left.
+        try { history.scrollRestoration = 'manual'; } catch (e) {}
+        window.scrollTo(0, 0);
+      }
     </script>
     <style>
       /* The app's Ink look: its paper ground, its dots, its one ink colour, the nodes' font. */
@@ -28,10 +32,6 @@
 
       body {
         margin: 0;
-        min-height: 100vh;
-        min-height: 100dvh;
-        display: flex;
-        flex-direction: column;
         color: var(--ink);
         background-color: var(--bg);
         /* The app's own ground in Ink (v2/src/style.css .mesh .v), so its window can become the page. */
@@ -41,6 +41,14 @@
       }
 
       a { color: inherit; text-decoration: none; }
+
+      /* The first screen: the mark, the name, the downloads. The rest is below it. */
+      .hero {
+        min-height: 100vh;
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+      }
 
       header {
         display: flex;
@@ -96,21 +104,68 @@
         display: flex;
         gap: 0.65rem;
         width: 100%;
-        max-width: 36rem;
+        max-width: 26rem;
       }
+
+      .tagline {
+        margin: 0.6rem 0 0;
+        font-size: clamp(1rem, 3.6vw, 1.25rem);
+        text-align: center;
+        opacity: 0.7;
+      }
+
+      /* What it looks like: words on one side, the real thing in a plain ink frame on the other,
+         the sides swapping from one to the next. One column when there is no room for two. */
+      .shot {
+        margin: 0 auto;
+        padding: 0 clamp(1rem, 4vw, 2.5rem) clamp(4.5rem, 13vh, 8.5rem);
+        max-width: 76rem;
+        display: grid;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+        gap: clamp(1.5rem, 4vw, 3.5rem);
+        align-items: start;
+      }
+      .shot:nth-of-type(even) { grid-template-columns: minmax(0, 8fr) minmax(0, 5fr); }
+      .shot:nth-of-type(even) .words { order: 2; }
+      .shot h2 {
+        margin: 0 0 0.9rem;
+        font-size: clamp(1.4rem, 2.6vw, 2rem);
+        font-weight: 600;
+        letter-spacing: -0.015em;
+        line-height: 1.15;
+      }
+      .shot p {
+        margin: 0;
+        font-size: clamp(1rem, 1.3vw, 1.1rem);
+        line-height: 1.55;
+        opacity: 0.75;
+      }
+      .shot img {
+        display: block;
+        width: 100%;
+        height: auto;
+        border: 1.5px solid var(--ink);
+        background: var(--ink);
+      }
+      @media (max-width: 760px) {
+        .shot, .shot:nth-of-type(even) { grid-template-columns: minmax(0, 1fr); }
+        .shot:nth-of-type(even) .words { order: 0; }
+      }
+      .intro { overflow: hidden; }
 
       .actions .box {
         flex: 1 1 0;
         min-width: 0;
-        padding: 1rem 0.25rem;
-        font-size: clamp(0.85rem, 3.7vw, 1.3rem);
+        padding: 0.7rem 0.25rem;
+        font-size: clamp(0.8rem, 3.2vw, 1rem);
       }
 
-      /* The intro. A Mac desktop with Bedrock's tile docked top right; the tile opens the real
-         app (site/app, in a frame) on the app's own film's clock; then the window grows over
-         the whole screen, its dots spreading to the page's, while the tile comes to the middle
-         and the boxes fall into it one after another. */
-      .intro header, .intro h1, .intro .actions { opacity: 0; }
+      /* The intro. A dark screen with Bedrock's mark where the page will have it; the mark slides
+         to the bottom right, opening the real app (site/app, in a frame) out of itself as it
+         goes; then it slides back, the boxes falling into it one after another, while the
+         window's ground spreads over the whole screen and is the page. The agents standing on
+         the boxes go in with them; one of Bedrock's own blocks runs after them and jumps in last. */
+      .intro header, .intro h1, .intro .tagline, .intro .actions { opacity: 0; }
       .intro .mark { visibility: hidden; }
 
       .intro body::before {
@@ -118,7 +173,7 @@
         position: fixed;
         inset: 0;
         z-index: 9;
-        background: #25364a url("wall.jpg") center / cover no-repeat;
+        background: var(--ink);
       }
       .demo-shade, .demo-win, .demo-tile { position: fixed; }
       .demo-shade { z-index: 10; border-radius: 16px; transform-origin: 0 0; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.22), 0 10px 32px rgba(0, 0, 0, 0.26); }
@@ -145,13 +200,28 @@
       .demo-lights { position: absolute; left: 14px; top: 11px; display: flex; gap: 8px; transition: opacity 0.2s ease; }
       .demo-lights i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.18); }
       .demo-tile { z-index: 12; }
+      /* In the dark the mark's square is the ground's own colour: a thin line runs round its edge and draws it. */
+      .demo-tile .line { position: absolute; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); overflow: visible; transition: opacity 0.35s ease; }
+      .demo-tile .line rect { fill: none; stroke: var(--bg); stroke-width: 1.5; stroke-linecap: square; stroke-dasharray: 1.05; stroke-dashoffset: 1.05; animation: demo-line 1s cubic-bezier(0.65, 0, 0.35, 1) 0.1s forwards; }
+      .demo-tile:not(.lined) .line { opacity: 0; }
+      @keyframes demo-line { to { stroke-dashoffset: 0; } }
       .demo-tile svg { display: block; width: 100%; height: 100%; }
+      /* The agents: copied off the graph with their boxes, and the one block that runs in last. */
+      .demo-fly svg { position: absolute; display: block; shape-rendering: crispEdges; }
+      .demo-run { position: fixed; z-index: 11; pointer-events: none; will-change: transform, opacity; }
+      .demo-run svg { display: block; width: 100%; height: 100%; shape-rendering: crispEdges; }
+      /* Afterwards the block lives on the Mac button: it jumps out of it (cut off at the button's
+         top edge), and walks along the top of it, stopping now and then. */
+      .actions { position: relative; }
+      .pet { position: absolute; left: 0; bottom: 100%; height: 64px; overflow: hidden; pointer-events: none; }
+      .pet svg { position: absolute; left: 0; bottom: 0; width: 30px; height: 36px; display: block; shape-rendering: crispEdges; }
       .mark, .demo-tile svg { border-radius: 7%; }
 
       a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
     </style>
   </head>
   <body>
+    <div class="hero">
     <header>
       <a class="box github" href="https://github.com/Novelty-Labs-Stuhi/bedrock" target="_blank" rel="noopener">
         GitHub
@@ -171,6 +241,7 @@
         </g>
       </svg>
       <h1>Bedrock</h1>
+      <p class="tagline">Your agents and their context, on one graph.</p>
       <div class="actions">
         <!-- Through the site, not straight to the bucket: the redirect is the download counter. -->
         <a class="box box--solid" href="/download/mac">Download for Mac</a>
@@ -178,6 +249,36 @@
         <a class="box" href="https://github.com/Novelty-Labs-Stuhi/bedrock" target="_blank" rel="noopener">Download for Windows</a>
       </div>
     </main>
+    </div>
+
+    <section class="shot">
+      <div class="words">
+        <h2>Every task a box, every dependency a line.</h2>
+        <p>Lay a project out the way you think about it. Each piece of work is a box; a line says one thing has to happen before another. Drag them where they make sense, and the whole plan stays in front of you instead of buried in a list. Underneath it is a plain text file you can read anywhere.</p>
+      </div>
+      <img src="shots/graph.jpg" width="1354" height="1130" loading="lazy" alt="A Bedrock window: the Seasonality graph, tasks as boxes joined by lines, on a dotted paper ground.">
+    </section>
+    <section class="shot">
+      <div class="words">
+        <h2>In whatever look you like.</h2>
+        <p>One colour for the boxes, one for the ground, and it is yours. Pick from the looks that come with it, light or dark, square or rounded, dots or a clean sheet, or set your own two colours. Every graph follows, so the app sits quietly next to whatever else is on your screen.</p>
+      </div>
+      <img src="shots/looks.jpg" width="1350" height="1106" loading="lazy" alt="The same app in a dark look with pale blue rounded boxes.">
+    </section>
+    <section class="shot">
+      <div class="words">
+        <h2>Put away, it is a tile on the edge of your screen.</h2>
+        <p>Bedrock is not another window to manage. Fold it and it becomes a small tile docked at the border of your screen, out of the way of your work. Click the tile and the graph unfolds right where you left it; click again and it is gone.</p>
+      </div>
+      <img src="shots/tile.jpg" width="582" height="254" loading="lazy" alt="Bedrock folded into a small tile under the menu bar.">
+    </section>
+    <section class="shot">
+      <div class="words">
+        <h2>Click a box and its agent's terminal opens.</h2>
+        <p>Attach a coding agent's session to the task it is working on. From then on the box is the way back in: click it and the terminal with that exact conversation comes to the front, context intact. Run a dozen agents at once and still know which one is doing what, and why.</p>
+      </div>
+      <img src="shots/terminal.jpg" width="2000" height="1299" loading="lazy" alt="A Mac desktop: a Bedrock graph and, beside it, the Terminal session of the agent attached to one of its boxes.">
+    </section>
 
     <script>
       // The intro: see the styles above. The app in the frame is the real one, given the
@@ -185,13 +286,76 @@
       (function () {
         var root = document.documentElement;
         var mark = document.querySelector('.mark');
-        if (!root.classList.contains('intro')) return;
+        if (!root.classList.contains('intro')) return void setTimeout(function () { pet(); }, 1400);
         var made = [], over = false;
         var finish = function () {
           if (over) return;
           over = true;
           root.classList.remove('intro');
           made.forEach(function (e) { e.remove(); });
+          setTimeout(pet, 1400);
+        };
+        // Bedrock's block (v2/src/invaders.ts), drawn here: standing, a step, and folded.
+        function pet() {
+          var button = document.querySelector('.actions .box--solid'), row = document.querySelector('.actions');
+          if (!button || !row || !row.animate) return;
+          var body = ['#########.', '#########.', '#########.', '#########.', '#########.', '#####.#.#.', '######.##.', '#####.#.#.'];
+          var frames = {
+            a: ['#.#.......', '#.#.......'].concat(body, ['##########', '#..#..#..#']),
+            b: ['.#.#......', '#.#.......'].concat(body, ['##########', '.#..#..#..']),
+            f: ['..........', '..........', '..........'].concat(body, ['#########.'])
+          };
+          var html = '';
+          for (var name in frames) {
+            var d = '';
+            frames[name].forEach(function (r, y) { for (var x = 0; x < r.length; x++) if (r[x] === '#') d += 'M' + x + ' ' + y + 'h1v1h-1z'; });
+            html += '<path class="' + name + '" d="' + d + '"/>';
+          }
+          var box = document.createElement('div');
+          box.className = 'pet';
+          box.setAttribute('aria-hidden', 'true');
+          box.innerHTML = '<svg viewBox="0 0 10 12" fill="#d85a30">' + html + '</svg>';
+          row.appendChild(box);
+          var fig = box.firstChild, x = 0, wide = 30, facing = 1;
+          var pose = function (p) { [].forEach.call(fig.children, function (k) { k.style.visibility = k.getAttribute('class') === p ? 'visible' : 'hidden'; }); };
+          var room = function () { box.style.width = button.offsetWidth + 'px'; return Math.max(0, button.offsetWidth - wide); };
+          // It is drawn looking left (its ears are at that end): turned round, it looks right.
+          var at = function (y) { return 'translate(' + x + 'px, ' + y + ') scaleX(' + facing + ')'; };
+          var later = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+          x = room() * 0.5;
+          if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) { pose('a'); fig.style.transform = at('0px'); return; }
+          // Out of the button: up folded, onto its feet in the air, and down on the edge.
+          pose('f');
+          setTimeout(function () { pose('a'); }, 170);
+          fig.animate([
+            { transform: at('110%'), easing: 'cubic-bezier(0.2, 0.8, 0.4, 1)' },
+            { offset: 0.55, transform: at('-55%'), easing: 'cubic-bezier(0.6, 0, 0.8, 0.4)' },
+            { transform: at('0px') }
+          ], { duration: 520, fill: 'forwards' }).finished.then(async function () {
+            for (;;) {
+              // A stop: short most times, long now and then, sometimes folded up for it.
+              var long = Math.random() < 0.3, folded = long && Math.random() < 0.5;
+              if (folded) pose('f');
+              await later(long ? 2600 + Math.random() * 3200 : 500 + Math.random() * 900);
+              pose('a');
+              // A walk, to somewhere else along the edge.
+              var to = Math.random() * room(), far = Math.abs(to - x);
+              if (far < 12) continue;
+              // It turns to face the way it is going, and only then sets off.
+              var way = to < x ? 1 : -1;
+              if (way !== facing) {
+                facing = way;
+                fig.animate([{ transform: at('0px') }, { transform: at('0px') }], { duration: 1, fill: 'forwards' });
+                await later(380);
+              }
+              var n = 0, legs = setInterval(function () { pose(++n % 2 ? 'b' : 'a'); }, 210);
+              var from = at('0px');
+              x = to;
+              await fig.animate([{ transform: from }, { transform: at('0px') }], { duration: far / 22 * 1000, fill: 'forwards' }).finished;
+              clearInterval(legs);
+              pose('a');
+            }
+          });
         };
         if (!mark || !mark.animate || !window.fetch) return finish();
 
@@ -200,13 +364,13 @@
         // The window: in the middle of the screen, most of it.
         var side = small ? 10 : Math.max(20, W * 0.035), gap = small ? 40 : Math.max(20, H * 0.045);
         var win = { x: side, y: gap, w: W - 2 * side, h: H - 2 * gap };
-        // The tile sits where the window's top right corner will be: the window reaches out from it
-        // (v2/electron/main.cjs: placeFrom).
-        var shut = { x: win.x + win.w - big, y: win.y, w: big, h: big };
         // The switch's place in the window (v2/src/style.css .flip).
         var corner = { x: win.x + win.w - 12 - big, y: win.y + win.h - 12 - big, w: big, h: big };
+        window.scrollTo(0, 0);
         var end = mark.getBoundingClientRect();
         var home = { x: end.left, y: end.top, w: end.width, h: end.height };
+        // The mark starts where the page has it: the window reaches out from there.
+        var shut = home;
         var px = function (r) { return { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' }; };
         var add = function (cls, r, html) {
           var e = document.createElement('div');
@@ -225,10 +389,13 @@
         shade.style.transform = fit(shut);
         shade.style.opacity = 0;
         var wrap = add('demo-win', win);
-        var closed = 'inset(0px 0px ' + (win.h - big) + 'px ' + (win.w - big) + 'px round ' + big * 0.07 + 'px)';
+        var closed = 'inset(' + (shut.y - win.y) + 'px ' + (win.x + win.w - shut.x - shut.w) + 'px ' + (win.y + win.h - shut.y - shut.h) + 'px ' + (shut.x - win.x) + 'px round ' + shut.w * 0.07 + 'px)';
         wrap.style.clipPath = closed;
         wrap.style.opacity = 0;
-        var tile = add('demo-tile', shut);
+        var tile = add('demo-tile lined', shut);
+        tile.insertAdjacentHTML('beforeend', '<svg class="line" viewBox="-1 -1 ' + (shut.w + 2) + ' ' + (shut.h + 2) + '" preserveAspectRatio="none"><rect x="0" y="0" width="' + shut.w + '" height="' + shut.h + '" rx="' + shut.w * 0.07 + '" pathLength="1"/></svg>');
+        // The mark lights up in the dark at once, whatever the app in the frame still has to load.
+        tile.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600, easing: 'ease-out', fill: 'backwards' });
         tile.appendChild(mark.cloneNode(true)).removeAttribute('class');
 
         // The bridge: what Electron's preload gives the page, cut down to the unfold.
@@ -236,11 +403,15 @@
         var onStaged = new Promise(function (r) { staged = r; });
         var data = fetch('demo.json').then(function (r) { return r.json(); });
         var nothing = function () { return Promise.resolve(); };
+        // The graph's agents (demo.json's sessions): these two are at work, so theirs move.
+        var atWork = ['demo-0173', 'demo-0508'], report = null;
         window.bedrockDemo = function () {
           return {
             load: function () { return data; },
             saveText: nothing, saveLayout: nothing, fit: nothing, stage: nothing, close: nothing,
-            settings: function () { return Promise.resolve({ look: 'flat', bg: '#f2efe8', node: '#17181b', shape: 'box', name: 'inside', pattern: 'dots' }); },
+            settings: function () { return Promise.resolve({ look: 'flat', bg: '#f2efe8', node: '#17181b', shape: 'box', name: 'inside', pattern: 'dots', icons: 'invaders' }); },
+            contexts: function (ids) { var all = {}; ids.forEach(function (id) { all[id] = 90000; }); return Promise.resolve(all); },
+            onContext: function (fn) { report = fn; },
             plan: function () { return Promise.resolve({ target: { x: 0, y: 0, width: win.w, height: win.h }, home: { x: 0, y: 0 } }); },
             onUnfold: function (fn) { setTimeout(fn, 0); },
             unfold: function () { staged(); return Promise.resolve(); }
@@ -250,17 +421,11 @@
         frame.tabIndex = -1;
         frame.src = 'app/index.html';
         wrap.appendChild(frame);
+        // A Mac window's three lights, so it reads as one.
         var lights = document.createElement('div');
         lights.className = 'demo-lights';
         lights.innerHTML = '<i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i>';
         wrap.appendChild(lights);
-
-        var wall = new Promise(function (r) {
-          var img = new Image();
-          img.onload = img.onerror = r;
-          img.src = 'wall.jpg';
-          setTimeout(r, 1500);
-        });
         var inFrame = function (css) {
           var st = frame.contentDocument.createElement('style');
           st.textContent = css;
@@ -269,11 +434,13 @@
         setTimeout(function () { if (!playing) finish(); }, 6000);
         var playing = false;
 
-        Promise.all([onStaged, wall, wait(350)]).then(async function () {
+        Promise.all([onStaged, wait(1100)]).then(async function () {
           if (over) return;
           playing = true;
+          if (report) atWork.forEach(function (id) { report(id, 90000, true); });
           // The tile on the page is the switch all the way: the app's own stays out of sight.
-          inFrame('.flip { visibility: hidden !important; }');
+          // And every agent shows, on finished tasks too (the app keeps those for a hover).
+          inFrame('.flip { visibility: hidden !important; } .icons span.inv { opacity: 1 !important; }');
           var cy = frame.contentDocument.getElementById('graph')._cyreg.cy;
           // A point the frame's cytoscape will take: it only accepts plain objects made in its own page.
           var own = function (o) { return frame.contentWindow.Object.assign(new frame.contentWindow.Object(), o); };
@@ -319,7 +486,9 @@
 
           // The app's own film (v2/src/bubble.ts): the window, already laid out, uncovered from the
           // tile's rectangle to its own, its shadow scaled with it, the switch riding to its corner.
-          var film = { duration: 520, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', fill: 'forwards' };
+          // The paper opens behind the mark: its square shows by itself now.
+          tile.classList.remove('lined');
+          var film = { duration: 820, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', fill: 'forwards' };
           var opening = wrap.animate([{ clipPath: closed, opacity: 0 }, { opacity: 1, offset: 0.06 }, { clipPath: 'inset(0px 0px 0px 0px round 16px)', opacity: 1 }], film);
           var shadow = shade.animate([{ transform: fit(shut), opacity: 0 }, { opacity: 1, offset: 0.06 }, { transform: fit(win), opacity: 1 }], film);
           await tile.animate([px(shut), px(corner)], film).finished;
@@ -331,7 +500,7 @@
           // copies on this page that the browser moves by itself.
           var fdoc = frame.contentDocument, fwin = frame.contentWindow;
           var z = cy.zoom(), box = fdoc.getElementById('graph').getBoundingClientRect();
-          var travel = 480, out = { duration: travel, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', fill: 'forwards' };
+          var travel = 640, out = { duration: travel, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', fill: 'forwards' };
           var cut = 'inset(' + win.y + 'px ' + (W - win.x - win.w) + 'px ' + (H - win.y - win.h) + 'px ' + win.x + 'px round 16px)';
           var whole = 'inset(0px 0px 0px 0px round 0px)';
 
@@ -371,9 +540,48 @@
             layer.appendChild(e);
           });
 
+          // The agents in sight, copied as they stand, each onto its box's copy. One of Bedrock's
+          // own blocks (the one on the open note, if it is there) is kept back to go in by itself.
+          var runner = null;
+          [].forEach.call(fdoc.querySelectorAll('.icons span.inv'), function (m) {
+            if (m.classList.contains('away')) return;
+            var r = m.getBoundingClientRect(), right = win.x + r.right, foot = win.y + r.bottom;
+            var o = boxesNow.filter(function (o) { return Math.abs(o.y - o.h / 2 - foot) < 4 && right < o.x + o.w / 2 + 2 && right > o.x - o.w / 2; })[0];
+            if (!o) return;
+            var first = m.querySelector('svg');
+            if (m.classList.contains('jumper') && first && (!runner || /^100€/.test(o.n.data('label') || ''))) runner = { svg: first, o: o };
+            o.riders = [].map.call(m.querySelectorAll('svg'), function (svg) {
+              // Only the frame showing now: the page has none of the graph's styles to hide the others.
+              var c = document.importNode(svg, true), kids = [].slice.call(svg.children);
+              kids.forEach(function (k, i) { if (fwin.getComputedStyle(k).visibility === 'hidden') c.children[i].style.display = 'none'; });
+              return { from: svg, el: c, box: svg.getBoundingClientRect() };
+            });
+          });
+          boxesNow.forEach(function (o) {
+            var edge = parseFloat(o.n.style('border-width')) || 0;
+            (o.riders || []).forEach(function (c) {
+              if (runner && c.from === runner.svg) return;
+              Object.assign(c.el.style, {
+                left: (win.x + c.box.left - (o.x - o.w / 2)) / z - edge + 'px', top: (win.y + c.box.top - (o.y - o.h / 2)) / z - edge + 'px',
+                width: c.box.width / z + 'px', height: c.box.height / z + 'px'
+              });
+              o.el.appendChild(c.el);
+            });
+          });
+          var run = null;
+          if (runner) {
+            var at = runner.svg.getBoundingClientRect();
+            run = add('demo-run', { x: win.x + at.left, y: win.y + at.top, w: at.width, h: at.height });
+            run.appendChild(document.importNode(runner.svg, true));
+            var pose = function (name) {
+              [].forEach.call(run.firstChild.children, function (k) { k.style.visibility = k.getAttribute('class') === name ? 'visible' : 'hidden'; });
+            };
+            pose([].filter.call(runner.svg.children, function (k) { return fwin.getComputedStyle(k).visibility !== 'hidden'; }).map(function (k) { return k.getAttribute('class'); })[0] || 'f');
+          }
+
           // The swap, in one frame: the copies and the sheet are up, the graph's own are out.
           inFrame('html, body, .app, #graph { background: transparent !important; } .mesh { display: none !important; }' +
-            ' .app > :not(#graph) { transition: opacity 0.18s ease !important; opacity: 0 !important; }');
+            ' .app > :not(#graph) { transition: opacity 0.18s ease !important; opacity: 0 !important; } .icons { display: none !important; }');
           lights.style.opacity = 0;
           cy.nodes().style('opacity', 0);
           cy.edges().animate({ style: { opacity: 0 } }, { duration: 140 });
@@ -395,7 +603,7 @@
             };
           };
           var ease = bezier(0.65, 0, 0.35, 1), mix = function (a, b, k) { return a + (b - a) * k; };
-          var spread = 460, fall = 360, step = spread / Math.max(1, boxesNow.length);
+          var spread = 600, fall = 440, step = spread / Math.max(1, boxesNow.length);
           boxesNow.forEach(function (o, k) {
             var d = k * step, frames = [];
             for (var i = 0; i <= 14; i++) {
@@ -410,6 +618,48 @@
             o.el.animate(frames, { delay: d, duration: fall, fill: 'both' });
           });
 
+          // The block left behind: once its box has gone from under it, it is on its feet and runs
+          // after the mark, growing a little; then it jumps, folded in the air, and lands standing on
+          // top of the mark, by its right corner, after the last box. A moment there, and it hops and
+          // goes down into the mark (it is drawn under it), which takes it with a small start.
+          var landed = null;
+          if (run) {
+            var k0 = boxesNow.indexOf(runner.o) * step, total = spread + fall + 140 - k0, leap = Math.min(480, total * 0.6), sprint = total - leap;
+            var size = Math.max(1, Math.min(2, 54 / at.height)), tall = at.height * size;
+            var p0 = { x: win.x + at.left + at.width / 2, y: win.y + at.top + at.height / 2 };
+            var top = { x: home.x + home.w - at.width * size / 2 - home.w * 0.07, y: home.y - tall / 2 };
+            var far = Math.hypot(p0.x - top.x, p0.y - top.y) || 1, off = Math.min(far * 0.45, 200);
+            var l = { x: top.x + (p0.x - top.x) / far * off, y: top.y + (p0.y - top.y) / far * off };
+            var lift = 70 + off * 0.25;
+            var place = function (x, y) { return 'translate(' + (x - p0.x) + 'px, ' + (y - p0.y) + 'px) scale(' + size + ')'; };
+            var path = [{ offset: 0, transform: 'translate(0px, 0px) scale(1)', easing: 'cubic-bezier(0.4, 0, 0.8, 0.7)' }];
+            for (var i = 0; i <= 12; i++) {
+              var q = i / 12;
+              path.push({ offset: (sprint + leap * q) / total, transform: place(mix(l.x, top.x, q), mix(l.y, top.y, q) - lift * 4 * q * (1 - q)) });
+            }
+            var legs = 0;
+            setTimeout(function () {
+              var step2 = 0;
+              pose('a');
+              legs = setInterval(function () { pose(++step2 % 2 ? 'b' : 'a'); }, 90);
+            }, k0);
+            setTimeout(function () { clearInterval(legs); pose('a'); }, k0 + sprint);
+            setTimeout(function () { pose('f'); }, k0 + sprint + leap * 0.3);
+            landed = run.animate(path, { delay: k0, duration: total, fill: 'both' }).finished.then(function () {
+              pose('a');
+              return wait(1200);
+            }).then(function () {
+              setTimeout(function () { pose('f'); }, 150);
+              return run.animate([
+                { transform: place(top.x, top.y), easing: 'cubic-bezier(0.2, 0.8, 0.4, 1)' },
+                { offset: 0.38, transform: place(top.x, top.y - tall * 0.4), easing: 'cubic-bezier(0.6, 0, 0.8, 0.4)' },
+                { transform: place(top.x, top.y + tall + 4) }
+              ], { duration: 400, fill: 'forwards' }).finished;
+            }).then(function () {
+              return tile.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.08)' }, { transform: 'scale(1)' }], { duration: 240, easing: 'ease-out' }).finished;
+            });
+          }
+
           // The mark is home: the page is there at once, under the boxes still on their way in.
           await wait(travel);
           root.classList.remove('intro');
@@ -417,6 +667,7 @@
           shade.remove();
           wrap.remove();
           await wait(Math.max(0, spread + fall - travel) + 40);
+          if (landed) await landed.catch(function () {});
           finish();
         }).catch(finish);
       })();

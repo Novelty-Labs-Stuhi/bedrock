@@ -1,6 +1,6 @@
 // The v2 shell: one window holding a sticky per open workspace, each a tab, and the menu-bar
 // icon that lists them. A workspace is one checklist file in ROOT; its graph sits in .notes.
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, Tray, nativeImage, screen, dialog } = require("electron");
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, Tray, nativeImage, screen, dialog, shell: desktop } = require("electron");
 const { execFile } = require("node:child_process");
 const path = require("node:path");
 const fs = require("node:fs/promises");
@@ -132,7 +132,8 @@ function watch(e, id, file) {
   const w = require("node:fs").watch(file, () => {
     clearTimeout(timer);
     timer = setTimeout(async () => {
-      if (!e.sender.isDestroyed()) e.sender.send("v2-context", id, await contextOf(file));
+      // The file was just written to: its agent is at work (the last word says so).
+      if (!e.sender.isDestroyed()) e.sender.send("v2-context", id, await contextOf(file), true);
     }, 300);
   });
   watched.set(id, w);
@@ -321,7 +322,6 @@ ipcMain.handle("v2-menu", async (e, opts) => {
     const plug = recent.length
       ? recent.map((r) => ({ label: r.label, sublabel: r.sub, click: pick({ action: "plug", id: r.id }) }))
       : [{ label: "No sessions yet", enabled: false }];
-    // The graph's wheel has the rest: from it comes only the list of sessions to plug into.
     const menu = Menu.buildFromTemplate(opts.plug ? plug : [
       { label: "New task", click: pick({ action: "task" }) },
       { label: "Fork", enabled: !!opts.has, click: pick({ action: "fork" }) },
@@ -338,6 +338,8 @@ ipcMain.handle("v2-menu", async (e, opts) => {
 
 let tray = null;
 let quitting = false;
+/** Set at launch until the front page is ready: Bedrock then opens on the New window screen. */
+let greeting = false;
 
 /**
  * ONE window. Each open sticky is a view inside it, and a tab on every page's tab strip: the
@@ -474,6 +476,12 @@ ipcMain.handle("v2-tabs", async (e) => {
     st.ready = true;
     // A graph asked for before the page could hear it.
     if (st.unfolding) e.sender.send("v2-unfold");
+    // Just launched: the window opens out of the tile by itself, on the New window screen.
+    if (greeting && st === front()) {
+      greeting = false;
+      e.sender.send("v2-pick-screen");
+      unwrap();
+    }
   }
   return [await tabs(), st?.ws];
 });
@@ -552,7 +560,29 @@ function drop() {
   };
   step();
 }
-ipcMain.handle("v2-create", () => create());
+/** Every sticky there is, the last worked on first, and whether it is open in a tab. */
+async function stickies() {
+  const when = (file) => fs.stat(file).then((s) => s.mtimeMs, () => 0);
+  const out = [];
+  for (const w of await workspaces()) out.push({ ...w, open: open.has(w.ws), edited: Math.max(await when(stickyFile(w.ws)), await when(graphFile(w.ws))) });
+  return out.sort((a, b) => b.edited - a.edited);
+}
+/** The stickies not open now, the last worked on first. */
+const recent = async (limit = 10) => (await stickies()).filter((s) => !s.open).slice(0, limit);
+// The New window screen behind the + of the tab strip: the list it shows, a sticky picked off
+// it, a new one (named, when a name was typed), and one deleted.
+ipcMain.handle("v2-stickies", () => stickies());
+ipcMain.handle("v2-pick", async (_e, ws) => {
+  if ((await workspaces()).some((w) => w.ws === ws)) show(ws);
+});
+ipcMain.handle("v2-create", (_e, name) => create(name));
+// Deleted is moved to the Trash, its graph with it: it can be put back from there.
+ipcMain.handle("v2-remove", async (_e, ws) => {
+  if (!(await workspaces()).some((w) => w.ws === ws)) return;
+  if (open.has(ws)) closeSticky(ws);
+  for (const file of [stickyFile(ws), graphFile(ws)]) await desktop.trashItem(file).catch(() => {});
+  if (open.size) tabs();
+});
 
 /** A sticky to the front: its tab selected. */
 function toFront(ws) {
@@ -650,6 +680,8 @@ let bubble = null;
 let film = null;
 /** Where the tile is docked: its middle on screen. */
 let spot = null;
+/** The tile kept off the screen (the menu-bar menu's Hide icon), even while the window is put away. */
+let tileHidden = false;
 
 const tileAt = (c) => ({ x: Math.round(c.x - TILE / 2), y: Math.round(c.y - TILE / 2), width: TILE, height: TILE });
 const switchOf = (win) => ({ x: win.x + win.width - SWITCH.right - SWITCH.size, y: win.y + win.height - SWITCH.bottom - SWITCH.size, width: SWITCH.size, height: SWITCH.size });
@@ -734,7 +766,14 @@ function makeFilm() {
 }
 function showBubble() {
   makeBubble().setBounds({ x: Math.round(spot.x - BUBBLE / 2), y: Math.round(spot.y - BUBBLE / 2), width: BUBBLE, height: BUBBLE });
-  bubble.showInactive();
+  if (!tileHidden) bubble.showInactive();
+}
+/** The floating icon taken off the screen altogether, or put back where it was docked. */
+function hideTile(hide) {
+  tileHidden = hide;
+  if (hide) bubble?.hide();
+  else if (wrapped && open.size) showBubble();
+  remember();
 }
 
 /** The switch hidden (or shown again) in the page; resolves to what it showed, once that is painted. */
@@ -933,7 +972,7 @@ function trayIcon() {
   return image;
 }
 
-const remember = () => write(OPEN, JSON.stringify({ stack, anchor, tile: spot, tabs: [...open.keys()] }));
+const remember = () => write(OPEN, JSON.stringify({ stack, anchor, tile: spot, tabs: [...open.keys()], hidden: tileHidden }));
 
 /** Brings a workspace forward, opening it in a new tab if it isn't open. */
 function show(ws) {
@@ -955,19 +994,24 @@ function show(ws) {
   app.focus({ steal: true });
 }
 
-/** A new, empty workspace: `sticky 2.md`, `sticky 3.md`, … titled for the menu. */
-async function create() {
-  const names = new Set((await workspaces()).map((w) => w.ws));
+/** A new, empty workspace: `project 2.md`, `project 3.md`, … titled for the menu. */
+async function create(name) {
+  const list = await workspaces();
+  const names = new Set(list.map((w) => w.ws));
+  // Named: the name is its file's too, less what a file name cannot hold; one there already is opened.
+  const asked = typeof name === "string" ? name.replace(/[\/\\:\0]/g, " ").replace(/^\.+/, "").trim().slice(0, 80) : "";
+  const there = asked && list.find((w) => w.ws.toLowerCase() === asked.toLowerCase());
+  if (there) return show(there.ws);
   let n = 2;
-  while (names.has(`sticky ${n}`)) n++;
-  const ws = `sticky ${n}`;
+  while (names.has(`project ${n}`)) n++;
+  const ws = asked || `project ${n}`;
   await write(stickyFile(ws), `# ${ws}\n`);
   show(ws);
 }
 
 // Settings: how every sticky is drawn, one file for them all.
 const SETTINGS = path.join(NOTES, "settings.json");
-const DEFAULTS = { look: "flat", bg: "#101113", node: "#e9e5da", shape: "round", name: "inside", pattern: "dots" };
+const DEFAULTS = { look: "flat", bg: "#101113", node: "#e9e5da", shape: "round", name: "inside", pattern: "dots", icons: "block" };
 const hex = (v, d) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v : d);
 const oneOf = (v, list, d) => (list.includes(v) ? v : d);
 /** Only what Settings can hold; anything else falls back to its default. */
@@ -976,6 +1020,7 @@ const clean = (o = {}) => ({
   bg: hex(o.bg, DEFAULTS.bg),
   node: hex(o.node, DEFAULTS.node),
   shape: oneOf(o.shape, ["box", "round", "pill", "dot"], DEFAULTS.shape),
+  icons: oneOf(o.icons, ["off", "emoji", "invaders", "block"], DEFAULTS.icons),
   name: oneOf(o.name, ["inside", "below", "hover"], DEFAULTS.name),
   pattern: oneOf(o.pattern, ["mesh", "dots", "ruled", "none"], DEFAULTS.pattern),
 });
@@ -1024,21 +1069,17 @@ function openSettings() {
   else settingsWin.loadFile(path.join(__dirname, "..", "dist", "index.html"), { hash: "settings" });
 }
 
-/** The menu-bar icon does it all: every workspace (open ones ticked), a new one, settings, quit. */
+/**
+ * The menu-bar icon's menu: the floating icon hidden or shown, settings, quit. The stickies
+ * themselves are picked at the + of the tab strip. With nothing on screen to click (every
+ * sticky closed, or put away with the icon hidden) it also opens Bedrock.
+ */
 async function trayMenu() {
-  const list = await workspaces();
-  if (!list.length) list.push({ ws: "sticky", title: "sticky" });
+  const lost = !open.size || (wrapped && tileHidden);
+  const reopen = async () => (open.size ? unwrap() : show((await recent(1))[0]?.ws ?? "sticky"));
   return Menu.buildFromTemplate([
-    ...list.map(({ ws, title }) => ({ label: title, type: "checkbox", checked: open.has(ws), click: () => show(ws) })),
-    { type: "separator" },
-    { label: "New sticky", click: () => create() },
-    {
-      label: "Close all",
-      enabled: open.size > 0,
-      click: () => {
-        for (const ws of [...stack]) closeSticky(ws);
-      },
-    },
+    ...(lost ? [{ label: "Open Bedrock", click: reopen }, { type: "separator" }] : []),
+    { label: tileHidden ? "Show icon" : "Hide icon", click: () => hideTile(!tileHidden) },
     { type: "separator" },
     { label: "Settings…", click: () => openSettings() },
     ...(updateReady ? [{ label: `Restart to update to ${updateReady}`, click: () => autoUpdater.quitAndInstall() }] : []),
@@ -1199,6 +1240,7 @@ app.whenReady().then(async () => {
     // Docked again at launch: an older spot, or a screen that changed, lands on a docking place.
     if (saved.tile) spot = dock(saved.tile);
     order = saved.tabs || [];
+    tileHidden = !!saved.hidden;
   } catch {
     /* unreadable: start with the first sticky */
   }
@@ -1216,4 +1258,5 @@ app.whenReady().then(async () => {
     layout();
   }
   showBubble();
+  greeting = true;
 });

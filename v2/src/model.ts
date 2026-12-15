@@ -12,7 +12,7 @@ export type Links = [string, string][];
  * The Claude session behind a task, keyed by its name: one it runs in, or — for a second
  * follow-up of the same task — the one it will be forked from the first time it opens.
  */
-export type Session = { id: string } | { forkOf: string };
+export type Session = { id: string; from?: string } | { forkOf: string };
 export type Sessions = Record<string, Session>;
 /** The session whose context a task shows: its own, or the one it forks from. */
 export const sessionOf = (s?: Session): string | undefined => (s ? ("id" in s ? s.id : s.forkOf) : undefined);

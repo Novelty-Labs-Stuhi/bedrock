@@ -6,8 +6,12 @@ import { bubblePage, filmPage } from "./bubble";
 import { at, openGraph, toGraph, toSticky } from "./morph";
 import { DEFAULTS, paint, settingsPage } from "./settings";
 import { SIDE, Sticky } from "./sticky";
-import { createStore, type Choice } from "./store";
-import { ICONS, type Slice } from "./wheel";
+import { createStore } from "./store";
+import { BLOCKS, INVADERS, tinted } from "./invaders";
+
+/** The emojis agents are told apart by, and the small marks a fork adds to its parent's. */
+const FACES = [..."😀😎🤓🥳😇🤠😴🤔😜🥸😤🤯🥶😈🤖👻👽🤡😺🙃😬🤩😷🤑🧐😵🤗🥹😏🫡"];
+const MARKS = [..."🌱🔥⭐🍀🌙💧🍄🌸⚡🍋🫐🌵"];
 
 async function start() {
   const root = document.getElementById("app")!;
@@ -25,12 +29,83 @@ async function start() {
   /** Context in use per session id, as last read off its file (null: not on this machine). */
   const context = new Map<string, number | null>();
   const sessionFor = (t: Task) => sessionOf(sessions[key(t.text)]);
+  /**
+   * Each agent's emoji. A session has a face of its own; a fork carries the face of the session
+   * it came out of, with a small mark of its own beside it. Both are read off the ids, so they
+   * are the same every time; two sessions that land on one face take the next free one.
+   */
+  let faces: Map<string, string> | null = null;
+  const hash = (s: string): number => {
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+    return h >>> 0;
+  };
+  const faceOf = (root: string): string => {
+    const invaders = look.icons === "invaders";
+    const pool = invaders ? INVADERS : look.icons === "block" ? BLOCKS : FACES;
+    if (!faces) {
+      faces = new Map();
+      const from = new Map<string, string>();
+      for (const s of Object.values(sessions)) if ("id" in s && s.from) from.set(s.id, s.from);
+      const taken = new Set<string>();
+      for (const s of Object.values(sessions)) {
+        const r = rootOf(sessionOf(s)!, from);
+        if (faces.has(r)) continue;
+        let i = hash(r) % pool.length;
+        for (let n = 0; n < pool.length && taken.has(pool[i]); n++) i = (i + 1) % pool.length;
+        taken.add(pool[i]);
+        faces.set(r, invaders ? tinted(pool[i], hash(r) >>> 8) : pool[i]);
+      }
+      // Read once per pass over the tasks; the sessions may have changed by the next.
+      queueMicrotask(() => (faces = null));
+      origin = from;
+    }
+    return faces.get(rootOf(root, origin)) ?? pool[hash(root) % pool.length];
+  };
+  let origin = new Map<string, string>();
+  const rootOf = (id: string, from: Map<string, string>): string => {
+    for (let n = 0; n < 50 && from.has(id); n++) id = from.get(id)!;
+    return id;
+  };
+  /** The session a session came out of, however many forks back: a session and its branches are one family. */
+  const familyOf = (id: string): string => {
+    faceOf(id);
+    return rootOf(id, origin);
+  };
+  const agent = (t: Task): { icon?: string; badge?: string } => {
+    const s = sessions[key(t.text)];
+    if (!s || look.icons === "off") return {};
+    // A fork's mark: a small emoji beside the face, or a small invader of its own standing beside its parent's.
+    const mark = (of: string): string => {
+      const h = hash(of);
+      if (look.icons === "block") return BLOCKS[h % BLOCKS.length];
+      return look.icons === "invaders" ? tinted(INVADERS[h % INVADERS.length], h >>> 8) : MARKS[h % MARKS.length];
+    };
+    if ("id" in s) return { icon: faceOf(s.id), badge: s.from ? mark(s.id) : undefined };
+    return { icon: faceOf(s.forkOf), badge: mark(key(t.text)) };
+  };
   // Every node grey; the hover name still says how full its session's context is.
   const ring = (t: Task): Ring => {
     const id = sessionFor(t);
     if (!id) return { color: nodeColor };
     const tokens = context.get(id);
-    return { color: nodeColor, note: tokens == null ? "no session file" : `${Math.round(tokens / 1000)}k` };
+    return { color: nodeColor, note: tokens == null ? "no session file" : `${Math.round(tokens / 1000)}k`, session: familyOf(id), ...agent(t) };
+  };
+  /** Sessions written to a moment ago, and until when each counts as at work. */
+  const live = new Map<string, number>();
+  const WORKING = 10_000;
+  let liveTimer = 0;
+  const pulse = (): void => {
+    const now = Date.now();
+    for (const [id, until] of live) if (until <= now) live.delete(id);
+    const ids = new Set<string>();
+    for (const t of doc.tasks) {
+      const s = sessions[key(t.text)];
+      if (s && "id" in s && live.has(s.id)) ids.add(t.id);
+    }
+    graph.busy(ids);
+    clearTimeout(liveTimer);
+    if (live.size) liveTimer = window.setTimeout(pulse, Math.max(200, Math.min(...live.values()) - now + 50));
   };
   const dotRing = (t: Task) => ring(t).color;
   /** Reads the context of every session not read yet; the main process then reports changes. */
@@ -108,7 +183,7 @@ async function start() {
       const source = from ?? (k ? sessionOf(sessions[k]) : undefined);
       if (!k || !source) return;
       const fresh = crypto.randomUUID();
-      sessions[k] = { id: fresh };
+      sessions[k] = { id: fresh, from: source };
       resession();
       store.open({ id: fresh, fork: source });
     },
@@ -118,25 +193,8 @@ async function start() {
       const k = key(t.text);
       const s = sessions[k];
       const opts = { has: !!s, done: t.done, current: sessionOf(s) };
-      let pick: Choice | null;
-      if (mode === "graph") {
-        // On the graph the menu is a wheel round the node: the same slices on every node, the two
-        // that need a session faint on a task without one.
-        const slices: Slice[] = [
-          { id: "task", label: "New task", icon: ICONS.task },
-          { id: "fork", label: "Fork", icon: ICONS.fork, off: !s },
-          { id: "plug", label: "Plug in", icon: ICONS.plug },
-          { id: "detach", label: "New session", icon: ICONS.fresh, off: !s },
-          { id: "toggle", label: t.done ? "Not done" : "Done", icon: t.done ? ICONS.undone : ICONS.done },
-          { id: "rename", label: "Rename", icon: ICONS.rename },
-          { id: "delete", label: "Delete", icon: ICONS.delete },
-        ];
-        const slice = await graph.wheel(id, slices);
-        if (!slice) return;
-        // Which session to plug into is a list of names: that one stays a menu.
-        pick = slice === "plug" ? await store.menu({ ...opts, plug: true }) : ({ action: slice } as Choice);
-        if (pick?.action === "toggle" && slice === "plug") return;
-      } else pick = await store.menu(opts);
+      // The same menu on the graph and on the sticky: macOS's own, with the sessions to plug into under Plug in.
+      const pick = await store.menu(opts);
       if (!pick) return;
       if (pick.action === "toggle") return actions.toggle(id);
       if (pick.action === "delete") return actions.rename(id, "");
@@ -295,9 +353,12 @@ async function start() {
     const dir = await window.v2?.pickFolder?.();
     if (dir !== undefined) sticky.setFolder(dir);
   });
-  store.onContext((id, tokens) => {
+  store.onContext((id, tokens, working) => {
     context.set(id, tokens);
     recolor();
+    if (!working) return;
+    live.set(id, Date.now() + WORKING);
+    pulse();
   });
   measure();
   sticky.render(doc, edges(doc.tasks, links), dotRing);
@@ -369,8 +430,10 @@ async function start() {
     busy = false;
   });
   // The tab strip: every open sticky, as the main process lists them; alone in a browser, just this one.
-  sticky.setTabs([{ ws: "", title: doc.title || "sticky" }], "");
+  sticky.setTabs([{ ws: "", title: doc.title || "project" }], "");
   window.v2?.onTabs?.((list, me) => sticky.setTabs(list, me));
+  // At launch Bedrock opens on the New window screen: the main process says so to the front page.
+  window.v2?.onPickScreen?.(() => sticky.pick(true));
   window.v2?.tabs?.().then(([list, me]) => sticky.setTabs(list, me));
 }
 

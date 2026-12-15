@@ -1,5 +1,6 @@
 // Electron writes ~/Documents/bedrock-v2/sticky.md; a plain browser falls back to localStorage.
 import type { Settings } from "./settings";
+import type { Listed } from "./picker";
 import { SEED, SEED_LINKS, key, parse, serialize, type Doc, type Layout, type Links, type Sessions } from "./model";
 
 type Bridge = {
@@ -15,14 +16,18 @@ type Bridge = {
   folder?(): Promise<string | null>;
   pickFolder?(): Promise<string | null>;
   contexts?(ids: string[]): Promise<Record<string, number | null>>;
-  onContext?(fn: (id: string, tokens: number | null) => void): void;
+  onContext?(fn: (id: string, tokens: number | null, live: boolean) => void): void;
   onMode?(fn: (mode: "sticky" | "graph") => void): void;
   onOrigin?(fn: (at: { x: number; y: number }) => void): void;
   tabs?(): Promise<[Tab[], string | undefined]>;
   onTabs?(fn: (list: Tab[], me: string) => void): void;
   show?(ws: string): Promise<void>;
   close?(ws?: string): Promise<void>;
-  create?(): Promise<void>;
+  create?(name?: string): Promise<void>;
+  onPickScreen?(fn: () => void): void;
+  stickies?(): Promise<Listed[]>;
+  pick?(ws: string): Promise<void>;
+  remove?(ws: string): Promise<void>;
   unwrap?(): Promise<void>;
   onUnfold?(fn: () => void): void;
   stage?(): Promise<void>;
@@ -61,7 +66,7 @@ export type Store = {
   saveGraph(layout: Layout, links: Links, sessions: Sessions): void;
   /** Context in use, in tokens, per session id (null: no such session on this machine). */
   contexts(ids: string[]): Promise<Record<string, number | null>>;
-  onContext(fn: (id: string, tokens: number | null) => void): void;
+  onContext(fn: (id: string, tokens: number | null, live: boolean) => void): void;
   open(how: Open): void;
   menu(opts: { has: boolean; done: boolean; current?: string; plug?: boolean }): Promise<Choice | null>;
 };
