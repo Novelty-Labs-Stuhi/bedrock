@@ -3,6 +3,7 @@
 // and the folder. One tile in the window's bottom right corner puts the window away. (For
 // now the sticky only ever shows as its graph: the list is not reached.) Rows are dragged to reorder them. Each row's square box is drawn
 // like a graph node folded small, so in the morph the box simply becomes the node.
+import { mountPicker } from "./picker";
 import type { How } from "./graph";
 import type { Doc, Point, Task } from "./model";
 import type { Tab } from "./store";
@@ -34,6 +35,9 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string): HTMLEle
   return e;
 }
 
+/** What the screen behind + is called, on its tab and in the top bar (for now). */
+const NEW_WINDOW = "New window";
+
 export class Sticky {
   readonly card: HTMLElement;
   private body: HTMLElement;
@@ -41,6 +45,9 @@ export class Sticky {
   private strip: HTMLElement;
   private title: HTMLElement;
   private flip: HTMLButtonElement;
+  /** The New window screen, while it is up, and the tabs as last drawn (drawn again when it goes). */
+  private picker: { remove(): void } | null = null;
+  private tabs: [Tab[], string | undefined] = [[], undefined];
   readonly folder: HTMLButtonElement;
 
   constructor(
@@ -96,9 +103,11 @@ export class Sticky {
 
   /** The open stickies as tabs, this one's selected; a click shows another, × closes one, + makes a new one. */
   setTabs(list: Tab[], me: string | undefined): void {
-    this.title.textContent = list.find((t) => t.ws === me)?.title ?? list[0]?.title ?? "";
+    this.tabs = [list, me];
+    const picking = !!this.picker;
+    this.title.textContent = picking ? NEW_WINDOW : (list.find((t) => t.ws === me)?.title ?? list[0]?.title ?? "");
     const tabs = list.map((t) => {
-      const tab = el("div", t.ws === me ? "tab on" : "tab");
+      const tab = el("div", t.ws === me && !picking ? "tab on" : "tab");
       const name = el("span", "name");
       name.textContent = t.title;
       const close = el("button", "close");
@@ -110,14 +119,38 @@ export class Sticky {
       });
       tab.title = t.title;
       tab.append(name, close);
-      tab.addEventListener("click", () => t.ws !== me && window.v2?.show?.(t.ws));
+      tab.addEventListener("click", () => {
+        this.pick(false);
+        if (t.ws !== me) window.v2?.show?.(t.ws);
+      });
       return tab;
     });
+    // The New window screen has a tab of its own while it is up, the one in front.
+    if (picking) {
+      const tab = el("div", "tab on");
+      const close = el("button", "close");
+      close.textContent = "×";
+      close.title = "Close";
+      close.addEventListener("click", () => this.pick(false));
+      tab.append(Object.assign(el("span", "name"), { textContent: NEW_WINDOW }), close);
+      tabs.push(tab);
+    }
     const fresh = el("button", "newtab");
     fresh.textContent = "+";
-    fresh.title = "New sticky";
-    fresh.addEventListener("click", () => window.v2?.create?.());
+    fresh.title = "Open a project, or start a new one";
+    fresh.addEventListener("click", () => this.pick(true));
     this.strip.replaceChildren(...tabs, fresh);
+  }
+
+  /** The New window screen put up over the sticky, or taken down. */
+  pick(up: boolean): void {
+    if (up === !!this.picker) return;
+    if (up) this.picker = mountPicker(this.root, () => this.pick(false));
+    else {
+      this.picker!.remove();
+      this.picker = null;
+    }
+    this.setTabs(...this.tabs);
   }
 
   /** `joined`: pairs of task ids with a line between them (used to find a task's children). */

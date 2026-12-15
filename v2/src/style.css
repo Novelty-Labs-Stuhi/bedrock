@@ -472,3 +472,62 @@ ul.sorting .text { cursor: grabbing; }
 @keyframes invader-a { 0%, 49.9% { visibility: visible; } 50%, 100% { visibility: hidden; } }
 @keyframes invader-b { 0%, 49.9% { visibility: hidden; } 50%, 100% { visibility: visible; } }
 @media (prefers-reduced-motion: reduce) { .icons span.inv.busy .a, .icons span.inv.busy .b { animation: none; } }
+
+/* The New window screen: over the sticky, under the tab strip. A card to start a sticky, then every sticky there is. */
+.picker-screen { position: absolute; z-index: 20; inset: var(--top) 0 0 0; display: flex; align-items: center; justify-content: center; padding: 24px 16px; background: var(--bg); color: var(--on-bg); --faint: color-mix(in srgb, var(--on-bg) 55%, transparent); --hair: color-mix(in srgb, var(--on-bg) 16%, transparent); --wash: color-mix(in srgb, var(--on-bg) 7%, transparent); }
+.picker { width: min(440px, 100%); max-height: 100%; display: flex; flex-direction: column; }
+.picker-title { font-size: 22px; font-weight: 600; line-height: 1.2; margin-bottom: 22px; }
+.picker-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 26px; }
+.picker-card { all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 14px 14px 12px; font-size: 13px; border: 1px solid var(--hair); border-radius: 3px; cursor: pointer; }
+.picker-card:hover { background: var(--wash); }
+.picker-card svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linejoin: round; stroke-linecap: round; }
+.picker-label { color: var(--faint); font-size: 12px; margin-bottom: 8px; }
+.picker-search { font: inherit; font-size: 13px; color: inherit; background: transparent; border: 1px solid var(--hair); border-radius: 3px; padding: 6px 9px; margin-bottom: 6px; outline: none; user-select: text; }
+.picker-search::placeholder { color: var(--faint); }
+.picker-search:focus { border-color: var(--faint); }
+/* Seven rows, then it scrolls: always that tall, so the block never jumps. */
+.picker-list { overflow-y: auto; height: calc(7 * 29px); min-height: 58px; flex-shrink: 1; font-size: 13px; }
+.picker-row { display: flex; align-items: center; gap: 12px; height: 29px; padding: 0 4px 0 9px; border-radius: 3px; cursor: default; }
+.picker-row.on { background: var(--wash); }
+.picker-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-side { flex: none; color: var(--faint); font-size: 12px; }
+.picker-new .picker-name { color: var(--faint); }
+.picker-new .picker-side { padding-right: 5px; }
+.picker-new b { color: var(--on-bg); font-weight: 500; }
+.picker-del { all: unset; flex: none; min-width: 21px; height: 21px; box-sizing: border-box; padding: 0 5px; text-align: center; line-height: 21px; font-size: 14px; color: var(--faint); border-radius: 3px; cursor: pointer; visibility: hidden; }
+.picker-del svg { display: block; width: 13px; height: 13px; margin: 4px auto; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linejoin: round; stroke-linecap: round; }
+.picker-row.on .picker-del, .picker-del.sure { visibility: visible; }
+.picker-del:hover { color: var(--on-bg); background: var(--hair); }
+.picker-del.sure { font-size: 12px; color: #fff; background: #c8432f; }
+.picker-empty { color: var(--faint); padding: 6px 9px; }
+.picker-note { color: var(--faint); font-size: 12px; margin: 8px 9px 0; min-height: 1em; }
+
+/* Bedrock's block: folded into its square while its agent rests, on its feet while the cursor is on its session; at work it walks a few steps, folds and stands up again, over and over. */
+.icons span.inv svg.blk { width: calc(30px * var(--z, 1)); height: calc(36px * var(--z, 1)); }
+.icons span.inv i svg.blk { width: calc(15px * var(--z, 1)); height: calc(18px * var(--z, 1)); }
+.icons span.inv .blk .a, .icons span.inv .blk .b, .icons span.inv.up .blk .f { visibility: hidden; }
+.icons span.inv.up .blk .a { visibility: visible; }
+.icons span.inv.busy .blk .a { animation: block-a 3.6s steps(1) infinite; }
+.icons span.inv.busy .blk .b { animation: block-b 3.6s steps(1) infinite; }
+.icons span.inv.busy .blk .f { animation: block-f 3.6s steps(1) infinite; }
+@keyframes block-a { 0%, 12.4% { visibility: visible; } 12.5%, 25% { visibility: hidden; } 25.1%, 37.4% { visibility: visible; } 37.5%, 100% { visibility: hidden; } }
+@keyframes block-b { 0%, 12.4% { visibility: hidden; } 12.5%, 25% { visibility: visible; } 25.1%, 37.4% { visibility: hidden; } 37.5%, 50% { visibility: visible; } 50.1%, 100% { visibility: hidden; } }
+@keyframes block-f { 0%, 50% { visibility: hidden; } 50.1%, 100% { visibility: visible; } }
+/* Its jump. Out: it springs out of the fold onto its feet at once, a hop high, and
+   lands. In: the reverse, a hop and it folds. A block put away is down inside its node, cut off at the
+   node's top edge. */
+.icons span.jumper { clip-path: inset(-300% -300% 0 -300%); }
+.icons span.jumper > * { transition: transform 0.22s ease-out; }
+.icons span.jumper.away > * { transform: translateY(108%); transition: transform 0.22s ease-in; }
+.icons span.jumper.out .blk .b, .icons span.jumper.in .blk .b { animation: none; visibility: hidden; }
+.icons span.jumper.out .blk .f { animation: none; visibility: hidden; }
+.icons span.jumper.out .blk .a { animation: none; visibility: visible; }
+.icons span.jumper.out svg.blk { animation: jump-out 0.34s both; }
+.icons span.jumper.in .blk .a { animation: jump-first 0.44s steps(1) both; }
+.icons span.jumper.in .blk .f { animation: jump-then 0.44s steps(1) both; }
+.icons span.jumper.in svg.blk { animation: jump-in 0.44s both; }
+@keyframes jump-first { 0%, 54.9% { visibility: visible; } 55%, 100% { visibility: hidden; } }
+@keyframes jump-then { 0%, 54.9% { visibility: hidden; } 55%, 100% { visibility: visible; } }
+@keyframes jump-out { 0% { transform: translateY(0); animation-timing-function: cubic-bezier(0.2, 0.8, 0.4, 1); } 45% { transform: translateY(-36%); animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); } 100% { transform: translateY(0); } }
+@keyframes jump-in { 0% { transform: translateY(0); animation-timing-function: cubic-bezier(0.2, 0.8, 0.4, 1); } 30% { transform: translateY(-30%); animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); } 55%, 100% { transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .icons span.inv.busy .blk *, .icons span.jumper svg.blk, .icons span.jumper .blk * { animation: none !important; } .icons span.jumper > * { transition: none; } }

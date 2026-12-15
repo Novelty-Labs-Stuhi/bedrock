@@ -6,9 +6,8 @@ import { bubblePage, filmPage } from "./bubble";
 import { at, openGraph, toGraph, toSticky } from "./morph";
 import { DEFAULTS, paint, settingsPage } from "./settings";
 import { SIDE, Sticky } from "./sticky";
-import { createStore, type Choice } from "./store";
-import { ICONS, type Slice } from "./wheel";
-import { INVADERS, tinted } from "./invaders";
+import { createStore } from "./store";
+import { BLOCKS, INVADERS, tinted } from "./invaders";
 
 /** The emojis agents are told apart by, and the small marks a fork adds to its parent's. */
 const FACES = [..."😀😎🤓🥳😇🤠😴🤔😜🥸😤🤯🥶😈🤖👻👽🤡😺🙃😬🤩😷🤑🧐😵🤗🥹😏🫡"];
@@ -43,7 +42,7 @@ async function start() {
   };
   const faceOf = (root: string): string => {
     const invaders = look.icons === "invaders";
-    const pool = invaders ? INVADERS : FACES;
+    const pool = invaders ? INVADERS : look.icons === "block" ? BLOCKS : FACES;
     if (!faces) {
       faces = new Map();
       const from = new Map<string, string>();
@@ -79,6 +78,7 @@ async function start() {
     // A fork's mark: a small emoji beside the face, or a small invader of its own standing beside its parent's.
     const mark = (of: string): string => {
       const h = hash(of);
+      if (look.icons === "block") return BLOCKS[h % BLOCKS.length];
       return look.icons === "invaders" ? tinted(INVADERS[h % INVADERS.length], h >>> 8) : MARKS[h % MARKS.length];
     };
     if ("id" in s) return { icon: faceOf(s.id), badge: s.from ? mark(s.id) : undefined };
@@ -193,25 +193,8 @@ async function start() {
       const k = key(t.text);
       const s = sessions[k];
       const opts = { has: !!s, done: t.done, current: sessionOf(s) };
-      let pick: Choice | null;
-      if (mode === "graph") {
-        // On the graph the menu is a wheel round the node: the same slices on every node, the two
-        // that need a session faint on a task without one.
-        const slices: Slice[] = [
-          { id: "task", label: "New task", icon: ICONS.task },
-          { id: "fork", label: "Fork", icon: ICONS.fork, off: !s },
-          { id: "plug", label: "Plug in", icon: ICONS.plug },
-          { id: "detach", label: "New session", icon: ICONS.fresh, off: !s },
-          { id: "toggle", label: t.done ? "Not done" : "Done", icon: t.done ? ICONS.undone : ICONS.done },
-          { id: "rename", label: "Rename", icon: ICONS.rename },
-          { id: "delete", label: "Delete", icon: ICONS.delete },
-        ];
-        const slice = await graph.wheel(id, slices);
-        if (!slice) return;
-        // Which session to plug into is a list of names: that one stays a menu.
-        pick = slice === "plug" ? await store.menu({ ...opts, plug: true }) : ({ action: slice } as Choice);
-        if (pick?.action === "toggle" && slice === "plug") return;
-      } else pick = await store.menu(opts);
+      // The same menu on the graph and on the sticky: macOS's own, with the sessions to plug into under Plug in.
+      const pick = await store.menu(opts);
       if (!pick) return;
       if (pick.action === "toggle") return actions.toggle(id);
       if (pick.action === "delete") return actions.rename(id, "");
@@ -447,8 +430,10 @@ async function start() {
     busy = false;
   });
   // The tab strip: every open sticky, as the main process lists them; alone in a browser, just this one.
-  sticky.setTabs([{ ws: "", title: doc.title || "sticky" }], "");
+  sticky.setTabs([{ ws: "", title: doc.title || "project" }], "");
   window.v2?.onTabs?.((list, me) => sticky.setTabs(list, me));
+  // At launch Bedrock opens on the New window screen: the main process says so to the front page.
+  window.v2?.onPickScreen?.(() => sticky.pick(true));
   window.v2?.tabs?.().then(([list, me]) => sticky.setTabs(list, me));
 }
 

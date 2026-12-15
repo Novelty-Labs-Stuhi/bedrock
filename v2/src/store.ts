@@ -1,5 +1,6 @@
 // Electron writes ~/Documents/bedrock-v2/sticky.md; a plain browser falls back to localStorage.
 import type { Settings } from "./settings";
+import type { Listed } from "./picker";
 import { SEED, SEED_LINKS, key, parse, serialize, type Doc, type Layout, type Links, type Sessions } from "./model";
 
 type Bridge = {
@@ -22,7 +23,11 @@ type Bridge = {
   onTabs?(fn: (list: Tab[], me: string) => void): void;
   show?(ws: string): Promise<void>;
   close?(ws?: string): Promise<void>;
-  create?(): Promise<void>;
+  create?(name?: string): Promise<void>;
+  onPickScreen?(fn: () => void): void;
+  stickies?(): Promise<Listed[]>;
+  pick?(ws: string): Promise<void>;
+  remove?(ws: string): Promise<void>;
   unwrap?(): Promise<void>;
   onUnfold?(fn: () => void): void;
   stage?(): Promise<void>;
