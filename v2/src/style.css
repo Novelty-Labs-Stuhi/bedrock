@@ -458,3 +458,17 @@ ul.sorting .text { cursor: grabbing; }
 .icons span.busy b { animation: agent-bob 1.3s ease-in-out infinite; }
 @keyframes agent-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3.5px); } }
 @media (prefers-reduced-motion: reduce) { .icons span.busy b { animation: none; } }
+
+/* The invaders: each stands on its node's top edge by the right corner, a fork's small one beside it; they march while their agent works. */
+.icons span.inv { display: flex; flex-direction: row-reverse; align-items: flex-end; gap: calc(2px * var(--z, 1)); font-size: 0; }
+.icons span.inv svg { display: block; width: calc(33px * var(--z, 1)); height: calc(24px * var(--z, 1)); }
+.icons span.inv i { position: static; }
+.icons span.inv i:empty { display: none; }
+.icons span.inv i svg { width: calc(16.5px * var(--z, 1)); height: calc(12px * var(--z, 1)); }
+.icons span.inv .b { visibility: hidden; }
+.icons span.inv.busy b { animation: none; }
+.icons span.inv.busy .a { animation: invader-a 0.9s steps(1) infinite; }
+.icons span.inv.busy .b { animation: invader-b 0.9s steps(1) infinite; }
+@keyframes invader-a { 0%, 49.9% { visibility: visible; } 50%, 100% { visibility: hidden; } }
+@keyframes invader-b { 0%, 49.9% { visibility: hidden; } 50%, 100% { visibility: visible; } }
+@media (prefers-reduced-motion: reduce) { .icons span.inv.busy .a, .icons span.inv.busy .b { animation: none; } }

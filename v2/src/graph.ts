@@ -11,6 +11,7 @@ import cola from "cytoscape-cola";
 import { NO_SESSION, key, type Doc, type Point, type Task } from "./model";
 import { DEFAULTS, inkOn, type Settings } from "./settings";
 import { GAP, ringFor, wheel, type Slice } from "./wheel";
+import { invader, isInvader } from "./invaders";
 
 cytoscape.use(cola);
 
@@ -50,6 +51,16 @@ export function boxFor(text: string): { label: string; w: number; h: number } {
   lines.push(line);
   return { label: lines.join("\n"), w: Math.max(DOT * 2, Math.ceil(Math.max(...lines.map(widthOf))) + PAD.x * 2), h: lines.length * LINE + PAD.y * 2 };
 }
+
+/** How wide an invader stands, in the graph's own units (its cells are 3 across). */
+const INVADER_W = 33;
+/** An agent's mark put in its place: an emoji as text, an invader as a drawing; left alone when it is there already. */
+const put = (el: HTMLElement, v: string): void => {
+  if (el.dataset.v === v) return;
+  el.dataset.v = v;
+  if (isInvader(v)) el.replaceChildren(invader(v));
+  else el.textContent = v;
+};
 
 /** A task's colour (its session's), and a word shown on hover (the context, e.g. "392k"). */
 export type Ring = { color: string; note?: string; icon?: string; badge?: string; session?: string };
@@ -321,14 +332,25 @@ export class Graph {
         this.icons.append(m);
         this.marks.set(n.id(), m);
       }
-      const [face, badge] = [m.firstElementChild!, m.lastElementChild!];
-      if (face.textContent !== icon) face.textContent = icon;
-      const b = (n.data("badge") as string) || "";
-      if (badge.textContent !== b) badge.textContent = b;
+      const [face, badge] = [m.firstElementChild as HTMLElement, m.lastElementChild as HTMLElement];
+      put(face, icon);
+      put(badge, (n.data("badge") as string) || "");
       const p = n.renderedPosition();
       const x = p.x + n.renderedWidth() / 2;
       const y = p.y - n.renderedHeight() / 2;
-      m.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${z})`;
+      const standing = isInvader(icon);
+      m.classList.toggle("inv", standing);
+      if (standing) {
+        // An invader stands on the node's top edge, by its right corner: in from where the corner
+        // rounds off, or in the middle of a node too narrow to stand it anywhere else.
+        // The node is measured to the outside of its line (drawn half in, half out), so the feet
+        // rest on the line and a square node's corner is the invader's own.
+        const [w, r] = [n.width(), n.data("r") as number];
+        const line = (parseFloat(n.style("border-width")) || 0) / 2;
+        const inset = w - 2 * r >= INVADER_W ? r - line : (w - INVADER_W) / 2;
+        m.style.setProperty("--z", String(z));
+        m.style.transform = `translate(${x - inset * z}px, ${y - line * z}px) translate(-100%, -100%)`;
+      } else m.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${z})`;
       const resting = n.hasClass("done") && n.data("session") !== this.pointed;
       const hidden = resting || n.hasClass("folded") || n.hasClass("fresh") || n.hasClass("editing");
       m.style.opacity = hidden ? "0" : String(n.style("opacity"));

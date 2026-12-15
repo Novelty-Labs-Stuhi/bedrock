@@ -977,7 +977,7 @@ const clean = (o = {}) => ({
   bg: hex(o.bg, DEFAULTS.bg),
   node: hex(o.node, DEFAULTS.node),
   shape: oneOf(o.shape, ["box", "round", "pill", "dot"], DEFAULTS.shape),
-  icons: oneOf(o.icons, ["off", "emoji"], DEFAULTS.icons),
+  icons: oneOf(o.icons, ["off", "emoji", "invaders"], DEFAULTS.icons),
   name: oneOf(o.name, ["inside", "below", "hover"], DEFAULTS.name),
   pattern: oneOf(o.pattern, ["mesh", "dots", "ruled", "none"], DEFAULTS.pattern),
 });

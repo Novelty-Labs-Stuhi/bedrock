@@ -8,6 +8,7 @@ import { DEFAULTS, paint, settingsPage } from "./settings";
 import { SIDE, Sticky } from "./sticky";
 import { createStore, type Choice } from "./store";
 import { ICONS, type Slice } from "./wheel";
+import { INVADERS, tinted } from "./invaders";
 
 /** The emojis agents are told apart by, and the small marks a fork adds to its parent's. */
 const FACES = [..."😀😎🤓🥳😇🤠😴🤔😜🥸😤🤯🥶😈🤖👻👽🤡😺🙃😬🤩😷🤑🧐😵🤗🥹😏🫡"];
@@ -41,6 +42,8 @@ async function start() {
     return h >>> 0;
   };
   const faceOf = (root: string): string => {
+    const invaders = look.icons === "invaders";
+    const pool = invaders ? INVADERS : FACES;
     if (!faces) {
       faces = new Map();
       const from = new Map<string, string>();
@@ -49,16 +52,16 @@ async function start() {
       for (const s of Object.values(sessions)) {
         const r = rootOf(sessionOf(s)!, from);
         if (faces.has(r)) continue;
-        let i = hash(r) % FACES.length;
-        for (let n = 0; n < FACES.length && taken.has(FACES[i]); n++) i = (i + 1) % FACES.length;
-        taken.add(FACES[i]);
-        faces.set(r, FACES[i]);
+        let i = hash(r) % pool.length;
+        for (let n = 0; n < pool.length && taken.has(pool[i]); n++) i = (i + 1) % pool.length;
+        taken.add(pool[i]);
+        faces.set(r, invaders ? tinted(pool[i], hash(r) >>> 8) : pool[i]);
       }
       // Read once per pass over the tasks; the sessions may have changed by the next.
       queueMicrotask(() => (faces = null));
       origin = from;
     }
-    return faces.get(rootOf(root, origin)) ?? FACES[hash(root) % FACES.length];
+    return faces.get(rootOf(root, origin)) ?? pool[hash(root) % pool.length];
   };
   let origin = new Map<string, string>();
   const rootOf = (id: string, from: Map<string, string>): string => {
@@ -72,9 +75,14 @@ async function start() {
   };
   const agent = (t: Task): { icon?: string; badge?: string } => {
     const s = sessions[key(t.text)];
-    if (!s || look.icons !== "emoji") return {};
-    if ("id" in s) return { icon: faceOf(s.id), badge: s.from ? MARKS[hash(s.id) % MARKS.length] : undefined };
-    return { icon: faceOf(s.forkOf), badge: MARKS[hash(key(t.text)) % MARKS.length] };
+    if (!s || look.icons === "off") return {};
+    // A fork's mark: a small emoji beside the face, or a small invader of its own standing beside its parent's.
+    const mark = (of: string): string => {
+      const h = hash(of);
+      return look.icons === "invaders" ? tinted(INVADERS[h % INVADERS.length], h >>> 8) : MARKS[h % MARKS.length];
+    };
+    if ("id" in s) return { icon: faceOf(s.id), badge: s.from ? mark(s.id) : undefined };
+    return { icon: faceOf(s.forkOf), badge: mark(key(t.text)) };
   };
   // Every node grey; the hover name still says how full its session's context is.
   const ring = (t: Task): Ring => {
