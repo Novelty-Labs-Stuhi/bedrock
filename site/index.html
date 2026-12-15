@@ -13,7 +13,12 @@
     <meta property="og:type" content="website" />
     <meta name="theme-color" content="#f2efe8" />
     <script>
-      if (!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) document.documentElement.classList.add('intro');
+      if (!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+        document.documentElement.classList.add('intro');
+        // The intro plays on the first screen: a reload starts at the top, not where the page was left.
+        try { history.scrollRestoration = 'manual'; } catch (e) {}
+        window.scrollTo(0, 0);
+      }
     </script>
     <style>
       /* The app's Ink look: its paper ground, its dots, its one ink colour, the nodes' font. */
@@ -194,6 +199,11 @@
       .demo-lights { position: absolute; left: 14px; top: 11px; display: flex; gap: 8px; transition: opacity 0.2s ease; }
       .demo-lights i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.18); }
       .demo-tile { z-index: 12; }
+      /* In the dark the mark's square is the ground's own colour: a thin line runs round its edge and draws it. */
+      .demo-tile .line { position: absolute; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); overflow: visible; transition: opacity 0.35s ease; }
+      .demo-tile .line rect { fill: none; stroke: var(--bg); stroke-width: 1.5; stroke-linecap: square; stroke-dasharray: 1.05; stroke-dashoffset: 1.05; animation: demo-line 1s cubic-bezier(0.65, 0, 0.35, 1) 0.1s forwards; }
+      .demo-tile:not(.lined) .line { opacity: 0; }
+      @keyframes demo-line { to { stroke-dashoffset: 0; } }
       .demo-tile svg { display: block; width: 100%; height: 100%; }
       .mark, .demo-tile svg { border-radius: 7%; }
 
@@ -283,6 +293,7 @@
         var win = { x: side, y: gap, w: W - 2 * side, h: H - 2 * gap };
         // The switch's place in the window (v2/src/style.css .flip).
         var corner = { x: win.x + win.w - 12 - big, y: win.y + win.h - 12 - big, w: big, h: big };
+        window.scrollTo(0, 0);
         var end = mark.getBoundingClientRect();
         var home = { x: end.left, y: end.top, w: end.width, h: end.height };
         // The mark starts where the page has it: the window reaches out from there.
@@ -308,8 +319,10 @@
         var closed = 'inset(' + (shut.y - win.y) + 'px ' + (win.x + win.w - shut.x - shut.w) + 'px ' + (win.y + win.h - shut.y - shut.h) + 'px ' + (shut.x - win.x) + 'px round ' + shut.w * 0.07 + 'px)';
         wrap.style.clipPath = closed;
         wrap.style.opacity = 0;
-        var tile = add('demo-tile', shut);
-        tile.style.opacity = 0;
+        var tile = add('demo-tile lined', shut);
+        tile.insertAdjacentHTML('beforeend', '<svg class="line" viewBox="-1 -1 ' + (shut.w + 2) + ' ' + (shut.h + 2) + '" preserveAspectRatio="none"><rect x="0" y="0" width="' + shut.w + '" height="' + shut.h + '" rx="' + shut.w * 0.07 + '" pathLength="1"/></svg>');
+        // The mark lights up in the dark at once, whatever the app in the frame still has to load.
+        tile.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600, easing: 'ease-out', fill: 'backwards' });
         tile.appendChild(mark.cloneNode(true)).removeAttribute('class');
 
         // The bridge: what Electron's preload gives the page, cut down to the unfold.
@@ -344,7 +357,7 @@
         setTimeout(function () { if (!playing) finish(); }, 6000);
         var playing = false;
 
-        Promise.all([onStaged, wait(200)]).then(async function () {
+        Promise.all([onStaged, wait(1100)]).then(async function () {
           if (over) return;
           playing = true;
           // The tile on the page is the switch all the way: the app's own stays out of sight.
@@ -394,8 +407,8 @@
 
           // The app's own film (v2/src/bubble.ts): the window, already laid out, uncovered from the
           // tile's rectangle to its own, its shadow scaled with it, the switch riding to its corner.
-          await tile.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out', fill: 'forwards' }).finished;
-          await wait(260);
+          // The paper opens behind the mark: its square shows by itself now.
+          tile.classList.remove('lined');
           var film = { duration: 820, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', fill: 'forwards' };
           var opening = wrap.animate([{ clipPath: closed, opacity: 0 }, { opacity: 1, offset: 0.06 }, { clipPath: 'inset(0px 0px 0px 0px round 16px)', opacity: 1 }], film);
           var shadow = shade.animate([{ transform: fit(shut), opacity: 0 }, { opacity: 1, offset: 0.06 }, { transform: fit(win), opacity: 1 }], film);
