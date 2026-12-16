@@ -5,9 +5,11 @@ export type Naming = "inside" | "below" | "hover";
 export type Pattern = "mesh" | "dots" | "ruled" | "none";
 /** What marks a task's agent on its node: nothing, an emoji of its own, an invader standing on it, or Bedrock's own block in the agent's colour. */
 export type Icons = "off" | "emoji" | "invaders" | "block";
-export type Settings = { look: Look; bg: string; node: string; shape: Shape; name: Naming; pattern: Pattern; icons: Icons };
+/** Whether a task with an agent is drawn in that agent's colour, not the nodes' own. */
+export type Tint = "off" | "on";
+export type Settings = { look: Look; bg: string; node: string; shape: Shape; name: Naming; pattern: Pattern; icons: Icons; tint: Tint };
 /** Whole looks to start from: each sets every setting; any can still be changed after. */
-export const PRESETS: { name: string; s: Omit<Settings, "icons"> }[] = [
+export const PRESETS: { name: string; s: Omit<Settings, "icons" | "tint"> }[] = [
   { name: "Bone", s: { look: "flat", bg: "#101113", node: "#e9e5da", shape: "round", name: "inside", pattern: "dots" } },
   { name: "Bone grid", s: { look: "flat", bg: "#101113", node: "#e9e5da", shape: "box", name: "inside", pattern: "mesh" } },
   { name: "Amber", s: { look: "flat", bg: "#121110", node: "#f0b44c", shape: "box", name: "inside", pattern: "mesh" } },
@@ -22,7 +24,7 @@ export const PRESETS: { name: string; s: Omit<Settings, "icons"> }[] = [
   { name: "Paper", s: { look: "smooth", bg: "#f7f6f2", node: "#8a877f", shape: "round", name: "inside", pattern: "dots" } },
   { name: "Classic", s: { look: "classic", bg: "#f5f5f4", node: "#9a9a9e", shape: "box", name: "inside", pattern: "mesh" } },
 ];
-export const DEFAULTS: Settings = { ...PRESETS[0].s, icons: "block" };
+export const DEFAULTS: Settings = { ...PRESETS[0].s, icons: "block", tint: "off" };
 const same = (a: Settings, b: Partial<Settings>): boolean => (Object.keys(b) as (keyof Settings)[]).every((k) => a[k] === b[k]);
 
 /** Black or white, whichever reads on this colour. */
@@ -148,7 +150,7 @@ export async function settingsPage(root: HTMLElement): Promise<void> {
   const cards = el("div", "presets");
   for (const p of PRESETS) {
     const card = el("button", "preset");
-    card.append(thumb({ ...p.s, icons: now.icons }), el("span", "", p.name));
+    card.append(thumb({ ...p.s, icons: now.icons, tint: now.tint }), el("span", "", p.name));
     card.addEventListener("click", () => {
       Object.assign(now, p.s);
       save();
@@ -164,6 +166,7 @@ export async function settingsPage(root: HTMLElement): Promise<void> {
   row(nodes, "Name", choice("name", [["inside", "Inside"], ["below", "Below"], ["hover", "On hover"]]));
   row(nodes, "Colour", colours("node", NODES));
   row(nodes, "Agent icons", choice("icons", [["off", "Off"], ["emoji", "Emoji"], ["invaders", "Invaders"], ["block", "Bedrock"]]));
+  row(nodes, "Agent colours", choice("tint", [["off", "Off"], ["on", "On"]]));
   const ground = group("Background");
   row(ground, "Pattern", choice("pattern", [["mesh", "Grid"], ["dots", "Dots"], ["ruled", "Lines"], ["none", "None"]]));
   row(ground, "Colour", colours("bg", PAPER));

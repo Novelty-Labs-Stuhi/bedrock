@@ -1,13 +1,13 @@
 import "./style.css";
 import { Graph } from "./graph";
-import { NO_SESSION, edges, key, newId, sessionOf, type Doc, type Layout, type Links, type Point, type Sessions, type Task } from "./model";
+import { NO_SESSION, edges, key, newId, sessionOf, type Doc, type Layout, type Links, type Point, type Session, type Sessions, type Task } from "./model";
 import type { How, Ring } from "./graph";
 import { bubblePage, filmPage } from "./bubble";
 import { at, openGraph, toGraph, toSticky } from "./morph";
 import { DEFAULTS, paint, settingsPage } from "./settings";
 import { SIDE, Sticky } from "./sticky";
-import { createStore } from "./store";
-import { BLOCKS, INVADERS, tinted } from "./invaders";
+import { type State, createStore } from "./store";
+import { SHAPES, TINTS, tint, tinted } from "./invaders";
 
 /** The emojis agents are told apart by, and the small marks a fork adds to its parent's. */
 const FACES = [..."😀😎🤓🥳😇🤠😴🤔😜🥸😤🤯🥶😈🤖👻👽🤡😺🙃😬🤩😷🤑🧐😵🤗🥹😏🫡"];
@@ -30,86 +30,129 @@ async function start() {
   const context = new Map<string, number | null>();
   const sessionFor = (t: Task) => sessionOf(sessions[key(t.text)]);
   /**
-   * Each agent's emoji. A session has a face of its own; a fork carries the face of the session
-   * it came out of, with a small mark of its own beside it. Both are read off the ids, so they
-   * are the same every time; two sessions that land on one face take the next free one.
+   * Each agent's icon. A session and its branches are one family, with one figure between them;
+   * a branch wears it in a colour of its own, on every task it runs. (An emoji has no colour:
+   * there a branch adds a small mark beside the face.) Families with a task still to do are told
+   * apart by figure while there are figures enough; past that, one is shared with a family that
+   * is finished, and only then with another at work. All of it is read off the ids, in the order
+   * the sessions were made, so an agent keeps its icon.
    */
-  let faces: Map<string, string> | null = null;
+  let cast: { icons: Map<string, string>; colours: Map<string, string>; from: Map<string, string> } | null = null;
   const hash = (s: string): number => {
     let h = 2166136261;
     for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
     return h >>> 0;
   };
-  const faceOf = (root: string): string => {
-    const invaders = look.icons === "invaders";
-    const pool = invaders ? INVADERS : look.icons === "block" ? BLOCKS : FACES;
-    if (!faces) {
-      faces = new Map();
-      const from = new Map<string, string>();
-      for (const s of Object.values(sessions)) if ("id" in s && s.from) from.set(s.id, s.from);
-      const taken = new Set<string>();
-      for (const s of Object.values(sessions)) {
-        const r = rootOf(sessionOf(s)!, from);
-        if (faces.has(r)) continue;
-        let i = hash(r) % pool.length;
-        for (let n = 0; n < pool.length && taken.has(pool[i]); n++) i = (i + 1) % pool.length;
-        taken.add(pool[i]);
-        faces.set(r, invaders ? tinted(pool[i], hash(r) >>> 8) : pool[i]);
-      }
-      // Read once per pass over the tasks; the sessions may have changed by the next.
-      queueMicrotask(() => (faces = null));
-      origin = from;
-    }
-    return faces.get(rootOf(root, origin)) ?? pool[hash(root) % pool.length];
-  };
-  let origin = new Map<string, string>();
   const rootOf = (id: string, from: Map<string, string>): string => {
     for (let n = 0; n < 50 && from.has(id); n++) id = from.get(id)!;
     return id;
   };
-  /** The session a session came out of, however many forks back: a session and its branches are one family. */
-  const familyOf = (id: string): string => {
-    faceOf(id);
-    return rootOf(id, origin);
-  };
-  const agent = (t: Task): { icon?: string; badge?: string } => {
-    const s = sessions[key(t.text)];
-    if (!s || look.icons === "off") return {};
-    // A fork's mark: a small emoji beside the face, or a small invader of its own standing beside its parent's.
-    const mark = (of: string): string => {
-      const h = hash(of);
-      if (look.icons === "block") return BLOCKS[h % BLOCKS.length];
-      return look.icons === "invaders" ? tinted(INVADERS[h % INVADERS.length], h >>> 8) : MARKS[h % MARKS.length];
+  /** The agent behind a task: its session, or for a fork not made yet, the fork this task will make. */
+  const unitOf = (k: string, s: Session): string => ("id" in s ? s.id : `${s.forkOf}>${k}`);
+  /** One of `n` from `start` on: a free one, else (for an agent with work left) one only the finished hold, else `start`. */
+  const pick = (n: number, start: number, held: Map<number, boolean>, open: boolean): number => {
+    const first = (ok: (i: number) => boolean): number => {
+      for (let j = 0; j < n; j++) if (ok((start + j) % n)) return (start + j) % n;
+      return -1;
     };
-    if ("id" in s) return { icon: faceOf(s.id), badge: s.from ? mark(s.id) : undefined };
-    return { icon: faceOf(s.forkOf), badge: mark(key(t.text)) };
+    let i = first((x) => !held.has(x));
+    if (i < 0 && open) i = first((x) => !held.get(x));
+    if (i < 0) i = start % n;
+    held.set(i, open || !!held.get(i));
+    return i;
   };
-  // Every node grey; the hover name still says how full its session's context is.
+  const casting = (): NonNullable<typeof cast> => {
+    if (cast) return cast;
+    const from = new Map<string, string>();
+    for (const s of Object.values(sessions)) if ("id" in s && s.from) from.set(s.id, s.from);
+    const todo = new Set(doc.tasks.filter((t) => !t.done).map((t) => key(t.text)));
+    const units = new Map<string, { root: string; open: boolean }>();
+    const families = new Map<string, boolean>();
+    for (const [k, s] of Object.entries(sessions)) {
+      const [u, root, open] = [unitOf(k, s), rootOf(sessionOf(s)!, from), todo.has(k)];
+      units.set(u, { root, open: open || !!units.get(u)?.open });
+      families.set(root, open || !!families.get(root));
+    }
+    const pool = look.icons === "emoji" ? FACES : look.icons === "block" ? ["blk"] : SHAPES;
+    const figures = new Map<string, string>();
+    const held = new Map<number, boolean>();
+    for (const [root, open] of families) figures.set(root, pool[pick(pool.length, hash(root) % pool.length, held, open)]);
+    // Colours: no two alike within a family; or anywhere, where the colour is all that tells
+    // agents apart (the block is the only figure, or the nodes are drawn in it).
+    const icons = new Map<string, string>();
+    const colours = new Map<string, string>();
+    const tints = new Map<string, Map<number, boolean>>();
+    for (const [u, { root, open }] of units) {
+      const figure = figures.get(root)!;
+      const scope = look.icons === "invaders" && look.tint === "off" ? root : "";
+      if (!tints.has(scope)) tints.set(scope, new Map());
+      const c = pick(TINTS, (hash(u) >>> 8) % TINTS, tints.get(scope)!, open);
+      colours.set(u, tint(c));
+      icons.set(u, look.icons === "emoji" ? figure : tinted(figure, c));
+    }
+    // Read once per pass over the tasks; the sessions may have changed by the next.
+    queueMicrotask(() => (cast = null));
+    return (cast = { icons, colours, from });
+  };
+  /** The session a session came out of, however many forks back. */
+  const familyOf = (id: string): string => rootOf(id, casting().from);
+  const agent = (t: Task): { icon?: string; badge?: string } => {
+    const k = key(t.text);
+    const s = sessions[k];
+    if (!s || look.icons === "off") return {};
+    const u = unitOf(k, s);
+    const branch = look.icons === "emoji" && u !== familyOf(sessionOf(s)!);
+    return { icon: casting().icons.get(u), badge: branch ? MARKS[hash(u) % MARKS.length] : undefined };
+  };
+  // Every node the nodes' colour, or (Settings: Agent colours) its agent's; the hover name still says how full its session's context is.
   const ring = (t: Task): Ring => {
     const id = sessionFor(t);
     if (!id) return { color: nodeColor };
     const tokens = context.get(id);
-    return { color: nodeColor, note: tokens == null ? "no session file" : `${Math.round(tokens / 1000)}k`, session: familyOf(id), ...agent(t) };
+    const own = look.tint === "on" ? casting().colours.get(unitOf(key(t.text), sessions[key(t.text)])) : undefined;
+    return { color: own ?? nodeColor, note: tokens == null ? "no session file" : `${Math.round(tokens / 1000)}k`, session: familyOf(id), ...agent(t) };
   };
-  /** Sessions written to a moment ago, and until when each counts as at work. */
+  /**
+   * What each session's agent is doing, as Claude Code says (electron/main.cjs: agentStates). Where
+   * it does not say, an agent counts as at work for a moment after its session's file is written to.
+   */
+  const states = new Map<string, State>();
+  /** The sessions whose agent finished a turn that has not been looked at: their figures hop until one of their tasks is clicked. */
+  const finished = new Set<string>();
   const live = new Map<string, number>();
   const WORKING = 10_000;
   let liveTimer = 0;
   const pulse = (): void => {
     const now = Date.now();
     for (const [id, until] of live) if (until <= now) live.delete(id);
-    const ids = new Set<string>();
+    const working = new Set<string>();
+    const asleep = new Set<string>();
+    const hopping = new Set<string>();
     for (const t of doc.tasks) {
       const s = sessions[key(t.text)];
-      if (s && "id" in s && live.has(s.id)) ids.add(t.id);
+      if (!s) continue;
+      if ("id" in s && finished.has(s.id)) hopping.add(t.id);
+      // A fork not made yet has no agent running: it sleeps until the task is opened.
+      const state = "id" in s ? states.get(s.id) : "closed";
+      if (state === "working" || (state == null && "id" in s && live.has(s.id))) working.add(t.id);
+      else if (state === "closed") asleep.add(t.id);
     }
-    graph.busy(ids);
+    graph.agents(working, asleep, hopping);
     clearTimeout(liveTimer);
     if (live.size) liveTimer = window.setTimeout(pulse, Math.max(200, Math.min(...live.values()) - now + 50));
+  };
+  /** Asks for the state of every session not followed yet; changes are then reported as they happen. */
+  const followStates = async (): Promise<void> => {
+    const ids = [...new Set(Object.values(sessions).flatMap((s) => ("id" in s ? [s.id] : [])))].filter((id) => !states.has(id));
+    if (!ids.length || !window.v2?.statuses) return pulse();
+    for (const id of ids) states.set(id, null);
+    for (const [id, state] of Object.entries(await window.v2.statuses(ids))) states.set(id, state);
+    pulse();
   };
   const dotRing = (t: Task) => ring(t).color;
   /** Reads the context of every session not read yet; the main process then reports changes. */
   const measure = async (): Promise<void> => {
+    void followStates();
     const ids = [...new Set(Object.values(sessions).map((s) => sessionOf(s)!))].filter((id) => !context.has(id));
     if (!ids.length) return;
     for (const [id, tokens] of Object.entries(await store.contexts(ids))) context.set(id, tokens);
@@ -157,9 +200,18 @@ async function start() {
     measure();
     recolor();
   };
+  /** No agent without a folder for its sessions: a project with none is asked for one, and nothing starts if none is given. */
+  const housed = async (): Promise<boolean> => {
+    if (!window.v2?.folder) return true;
+    if (await window.v2.folder()) return true;
+    const dir = (await window.v2.pickFolder?.()) ?? null;
+    sticky.setFolder(dir);
+    return !!dir;
+  };
   const terminal = {
     /** Its session in a terminal: resumed, forked the first time, or started on the task's text. */
-    open(id: string) {
+    async open(id: string) {
+      if (!(await housed())) return;
       const t = task(id);
       if (!t) return;
       const k = key(t.text);
@@ -177,7 +229,8 @@ async function start() {
       resession();
       store.open({ id: fresh, near: parentSession(k) });
     },
-    fork(id: string, from?: string) {
+    async fork(id: string, from?: string) {
+      if (!(await housed())) return;
       const t = task(id);
       const k = t && key(t.text);
       const source = from ?? (k ? sessionOf(sessions[k]) : undefined);
@@ -339,7 +392,13 @@ async function start() {
   };
 
   const graph = new Graph(document.getElementById("graph")!, {
-    open: terminal.open,
+    // A click on a task is a look at its agent: a finished one stops hopping, on every task of its session.
+    open(id: string) {
+      const t = task(id);
+      const s = t && sessions[key(t.text)];
+      if (s && "id" in s && finished.delete(s.id)) pulse();
+      return terminal.open(id);
+    },
     menu: terminal.menu,
     create: (text, at) => actions.add(text, at),
     spawn: actions.spawn,
@@ -349,9 +408,18 @@ async function start() {
   if (import.meta.env.DEV) (window as unknown as { __cy: unknown }).__cy = graph.cy;
   const sticky = new Sticky(root, actions);
   window.v2?.folder?.().then((dir) => sticky.setFolder(dir));
+  window.v2?.onFolder?.((dir) => sticky.setFolder(dir));
+  window.v2?.onTitle?.((title) => actions.retitle(title));
   sticky.folder.addEventListener("click", async () => {
     const dir = await window.v2?.pickFolder?.();
     if (dir !== undefined) sticky.setFolder(dir);
+  });
+  window.v2?.onStatus?.((id, state) => {
+    // A turn that ends (at work, then waiting) is a completed one; back at work, or gone, it is not.
+    if (state === "idle" && states.get(id) === "working") finished.add(id);
+    else if (state !== "idle") finished.delete(id);
+    states.set(id, state);
+    pulse();
   });
   store.onContext((id, tokens, working) => {
     context.set(id, tokens);
