@@ -104,6 +104,8 @@ export class Sticky {
   /** The open stickies as tabs, this one's selected; a click shows another, × closes one, + makes a new one. */
   setTabs(list: Tab[], me: string | undefined): void {
     this.tabs = [list, me];
+    // A tab being renamed is left alone; the strip is drawn again when the name field closes.
+    if (this.strip.querySelector("input")) return;
     const picking = !!this.picker;
     this.title.textContent = picking ? NEW_WINDOW : (list.find((t) => t.ws === me)?.title ?? list[0]?.title ?? "");
     const tabs = list.map((t) => {
@@ -120,8 +122,16 @@ export class Sticky {
       tab.title = t.title;
       tab.append(name, close);
       tab.addEventListener("click", () => {
+        if (tab.querySelector("input")) return;
         this.pick(false);
         if (t.ws !== me) window.v2?.show?.(t.ws);
+      });
+      // Its name is changed on the tab itself: a double click, or Rename in its right-click menu
+      // (which also sets the project's folder, and closes it).
+      name.addEventListener("dblclick", () => this.retab(tab, name, t));
+      tab.addEventListener("contextmenu", async (e) => {
+        e.preventDefault();
+        if ((await window.v2?.tabMenu?.(t.ws)) === "rename") this.retab(tab, name, t);
       });
       return tab;
     });
@@ -140,6 +150,34 @@ export class Sticky {
     fresh.title = "Open a project, or start a new one";
     fresh.addEventListener("click", () => this.pick(true));
     this.strip.replaceChildren(...tabs, fresh);
+  }
+
+  /** A tab's name in a field: Return or a click elsewhere keeps it, Esc leaves it as it was. */
+  private retab(tab: HTMLElement, name: HTMLElement, t: Tab): void {
+    if (tab.querySelector("input")) return;
+    const input = el("input", "rename");
+    input.type = "text";
+    input.spellcheck = false;
+    input.value = t.title;
+    input.style.width = `${Math.max(name.offsetWidth, 60)}px`;
+    name.replaceWith(input);
+    input.focus();
+    input.select();
+    let over = false;
+    const end = (keep: boolean): void => {
+      if (over) return;
+      over = true;
+      const title = input.value.replace(/\s+/g, " ").trim();
+      input.remove();
+      if (keep && title && title !== t.title) void window.v2?.rename?.(t.ws, title);
+      this.setTabs(...this.tabs);
+    };
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") end(true);
+      else if (e.key === "Escape") end(false);
+    });
+    input.addEventListener("blur", () => end(true));
   }
 
   /** The New window screen put up over the sticky, or taken down. */

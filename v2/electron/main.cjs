@@ -47,7 +47,15 @@ ipcMain.handle("v2-load", async (e) => {
   const ws = wsOf(e);
   return { text: await read(stickyFile(ws)), layout: await read(graphFile(ws)) };
 });
-ipcMain.handle("v2-save-text", (e, text) => write(stickyFile(wsOf(e)), text));
+// A save that changes the heading renames the project: every tab strip is drawn again.
+const titles = new Map();
+ipcMain.handle("v2-save-text", async (e, text) => {
+  const ws = wsOf(e);
+  await write(stickyFile(ws), text);
+  const title = /^#\s+(.+)$/m.exec(text)?.[1].trim();
+  if (titles.get(ws) !== title) tabs();
+  titles.set(ws, title);
+});
 ipcMain.handle("v2-save-layout", (e, text) => write(graphFile(wsOf(e)), text));
 
 // Each sticky's folder: where its new Claude sessions start. One map, workspace → path.
@@ -58,18 +66,33 @@ const folderOf = async (ws) => {
   return dir && (await fs.stat(dir).catch(() => null))?.isDirectory() ? dir : null;
 };
 ipcMain.handle("v2-folder", (e) => folderOf(wsOf(e)));
-ipcMain.handle("v2-pick-folder", async (e) => {
-  const ws = wsOf(e);
-  const now = await folderOf(ws);
+/** The folder dialog; null when it is cancelled. */
+const chooseFolder = async (now) => {
   const r = await dialog.showOpenDialog(shell, {
+    message: "Choose the folder this project's Claude sessions start in",
     properties: ["openDirectory", "createDirectory"],
     defaultPath: now || os.homedir(),
     buttonLabel: "Use Folder",
   });
-  if (r.canceled || !r.filePaths[0]) return now;
-  await write(FOLDERS, JSON.stringify({ ...(await folders()), [ws]: r.filePaths[0] }, null, 2));
-  return r.filePaths[0];
-});
+  return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+};
+/** A sticky's folder kept, and its page told (the folder may be set from another page's tab). */
+const setFolder = async (ws, dir) => {
+  await write(FOLDERS, JSON.stringify({ ...(await folders()), [ws]: dir }, null, 2));
+  const st = open.get(ws);
+  if (st && !st.view.webContents.isDestroyed()) st.view.webContents.send("v2-folder", dir);
+};
+/** Asks for a sticky's folder; resolves to the one it has after (the old one, when cancelled). */
+async function pickFolder(ws) {
+  const now = await folderOf(ws);
+  const dir = await chooseFolder(now);
+  if (!dir) return now;
+  await setFolder(ws, dir);
+  return dir;
+}
+ipcMain.handle("v2-pick-folder", (e) => pickFolder(wsOf(e)));
+// A folder for a project not made yet: only chosen, kept when the project is created.
+ipcMain.handle("v2-choose-folder", () => chooseFolder(null));
 
 // Claude Code sessions: each is ~/.claude/projects/<cwd slug>/<id>.jsonl. A task's ring is
 // coloured by how full its session's context is: the last main-thread reply's input tokens.
@@ -145,6 +168,85 @@ ipcMain.handle("v2-contexts", async (e, ids) => {
     out[id] = file ? await contextOf(file) : null;
     if (file) watch(e, id, file);
     else lookLater(e, id);
+  }
+  return out;
+});
+
+// What each agent is doing, as Claude Code itself says: every running claude keeps a small file,
+// ~/.claude/sessions/<pid>.json, with its session's id and a status ("busy" through a whole turn,
+// tools and thinking included; "idle" between turns). A session no live process holds is "closed".
+// The file is Claude Code's own and not documented: where it has no status, the state is null
+// and the page falls back on the transcript having just been written to.
+const RUNNING = path.join(os.homedir(), ".claude", "sessions");
+/** Who is told about each session id, and what each was last told. */
+const followers = new Map();
+const told = new Map();
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === "EPERM";
+  }
+};
+/** The state of every session a live claude holds. */
+async function agentStates() {
+  const out = new Map();
+  for (const f of await fs.readdir(RUNNING).catch(() => [])) {
+    if (!f.endsWith(".json")) continue;
+    let d;
+    try {
+      d = JSON.parse(await fs.readFile(path.join(RUNNING, f), "utf8"));
+    } catch {
+      continue; // being written
+    }
+    if (!d?.sessionId || !Number.isInteger(d.pid) || !alive(d.pid)) continue;
+    const state = d.status === "busy" ? "working" : typeof d.status === "string" ? "idle" : null;
+    // Two processes on one session (it should not happen): at work if either is.
+    if (out.get(d.sessionId) !== "working") out.set(d.sessionId, state);
+  }
+  return out;
+}
+let checking = null;
+/** Reads the states again and tells each page what changed. */
+function checkStates() {
+  if (checking) return checking;
+  checking = (async () => {
+    const now = await agentStates();
+    for (const [id, pages] of followers) {
+      const state = now.has(id) ? now.get(id) : "closed";
+      if (told.get(id) === state) continue;
+      told.set(id, state);
+      for (const wc of pages) wc.isDestroyed() ? pages.delete(wc) : wc.send("v2-status", id, state);
+    }
+    checking = null;
+  })();
+  return checking;
+}
+let statesWatched = false;
+function watchStates() {
+  if (statesWatched) return;
+  statesWatched = true;
+  let timer = null;
+  const soon = () => {
+    clearTimeout(timer);
+    timer = setTimeout(checkStates, 120);
+  };
+  fs.mkdir(RUNNING, { recursive: true }).then(() => require("node:fs").watch(RUNNING, soon)).catch(() => {});
+  // A claude that is killed leaves its file as it was: only its process says it is gone.
+  setInterval(checkStates, 4000);
+}
+ipcMain.handle("v2-statuses", async (e, ids) => {
+  watchStates();
+  for (const id of ids) {
+    if (!followers.has(id)) followers.set(id, new Set());
+    followers.get(id).add(e.sender);
+  }
+  const now = await agentStates();
+  const out = {};
+  for (const id of ids) {
+    out[id] = now.has(id) ? now.get(id) : "closed";
+    told.set(id, out[id]);
   }
   return out;
 });
@@ -227,6 +329,8 @@ ipcMain.handle("v2-open", async (e, how) => {
 end tell`);
     return;
   }
+  // No agent is started for a project with no folder: the page asks for one first.
+  if (!(await folderOf(wsOf(e)))) return;
   const from = how.fork || how.id;
   const file = await sessionFile(from);
   // A session that exists resumes where it ran; a new one starts in the sticky's folder, else
@@ -511,6 +615,27 @@ function bringForward(ws) {
   openGraph(st, { rect: { ...top.rect }, then: () => (toFront(ws), focus()) });
 }
 
+// A tab's name changed: the project's page writes it (the heading of its file is its to save).
+ipcMain.handle("v2-rename", (_e, ws, title) => {
+  const name = String(title ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const st = open.get(ws);
+  if (name && st && !st.view.webContents.isDestroyed()) st.view.webContents.send("v2-title", name);
+});
+/** A tab's right-click menu. Resolves to "rename" for the page to do on the tab itself; the rest is done here. */
+ipcMain.handle("v2-tab-menu", async (_e, ws) => {
+  if (!open.has(ws)) return null;
+  const folder = await folderOf(ws);
+  return new Promise((resolve) => {
+    let chosen = null;
+    const menu = Menu.buildFromTemplate([
+      { label: "Rename", click: () => (chosen = "rename") },
+      { label: folder ? "Change Folder…" : "Set Folder…", sublabel: folder || undefined, click: () => void pickFolder(ws) },
+      { type: "separator" },
+      { label: "Close", click: () => closeSticky(ws) },
+    ]);
+    menu.popup({ window: shell, callback: () => setTimeout(() => resolve(chosen), 0) });
+  });
+});
 // A click on a tab, its ×, and the + at the strip's end.
 ipcMain.handle("v2-show", (_e, ws) => bringForward(ws));
 // A tab's × closes that sticky. The red button (no name) puts the whole window away, tabs and
@@ -575,7 +700,7 @@ ipcMain.handle("v2-stickies", () => stickies());
 ipcMain.handle("v2-pick", async (_e, ws) => {
   if ((await workspaces()).some((w) => w.ws === ws)) show(ws);
 });
-ipcMain.handle("v2-create", (_e, name) => create(name));
+ipcMain.handle("v2-create", (_e, name, folder) => create(name, folder));
 // Deleted is moved to the Trash, its graph with it: it can be put back from there.
 ipcMain.handle("v2-remove", async (_e, ws) => {
   if (!(await workspaces()).some((w) => w.ws === ws)) return;
@@ -995,7 +1120,7 @@ function show(ws) {
 }
 
 /** A new, empty workspace: `project 2.md`, `project 3.md`, … titled for the menu. */
-async function create(name) {
+async function create(name, folder) {
   const list = await workspaces();
   const names = new Set(list.map((w) => w.ws));
   // Named: the name is its file's too, less what a file name cannot hold; one there already is opened.
@@ -1006,12 +1131,13 @@ async function create(name) {
   while (names.has(`project ${n}`)) n++;
   const ws = asked || `project ${n}`;
   await write(stickyFile(ws), `# ${ws}\n`);
+  if (typeof folder === "string" && (await fs.stat(folder).catch(() => null))?.isDirectory()) await setFolder(ws, folder);
   show(ws);
 }
 
 // Settings: how every sticky is drawn, one file for them all.
 const SETTINGS = path.join(NOTES, "settings.json");
-const DEFAULTS = { look: "flat", bg: "#101113", node: "#e9e5da", shape: "round", name: "inside", pattern: "dots", icons: "block" };
+const DEFAULTS = { look: "flat", bg: "#101113", node: "#e9e5da", shape: "round", name: "inside", pattern: "dots", icons: "block", tint: "off" };
 const hex = (v, d) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v : d);
 const oneOf = (v, list, d) => (list.includes(v) ? v : d);
 /** Only what Settings can hold; anything else falls back to its default. */
@@ -1021,6 +1147,7 @@ const clean = (o = {}) => ({
   node: hex(o.node, DEFAULTS.node),
   shape: oneOf(o.shape, ["box", "round", "pill", "dot"], DEFAULTS.shape),
   icons: oneOf(o.icons, ["off", "emoji", "invaders", "block"], DEFAULTS.icons),
+  tint: oneOf(o.tint, ["off", "on"], DEFAULTS.tint),
   name: oneOf(o.name, ["inside", "below", "hover"], DEFAULTS.name),
   pattern: oneOf(o.pattern, ["mesh", "dots", "ruled", "none"], DEFAULTS.pattern),
 });

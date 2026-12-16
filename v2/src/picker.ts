@@ -1,6 +1,7 @@
 // The New window screen, behind the + of the tab strip: a card to start a new sticky, and under
 // it every sticky there is, the last worked on first, to search, open or delete. After the
-// vault picker of the first Bedrock.
+// vault picker of the first Bedrock. A new project is a step of its own: its name, and the
+// folder its Claude sessions start in; it is made once it has both.
 
 export type Listed = { ws: string; title: string; open: boolean; edited: number };
 type Row = { kind: "sticky"; s: Listed } | { kind: "create"; name: string };
@@ -43,6 +44,55 @@ export function mountPicker(root: HTMLElement, close: () => void): { remove(): v
   box.append(el("div", "picker-title", "Bedrock"), cards, el("div", "picker-label", "Recent projects"), input, list, note);
   host.append(box);
   root.append(host);
+
+  /** The New project step, in the block's place: a name, a folder, Create. Esc or Back returns to the list. */
+  const draft = (named = ""): void => {
+    const form = el("div", "picker picker-form");
+    const name = el("input", "picker-search");
+    name.type = "text";
+    name.spellcheck = false;
+    name.placeholder = "Project name";
+    name.value = named;
+    const where = el("button", "picker-folder");
+    const make = el("button", "picker-go", "Create");
+    const back = el("button", "picker-back", "Back");
+    const foot = el("div", "picker-foot");
+    foot.append(back, make);
+    let folder: string | null = null;
+    const mark = (): void => {
+      where.textContent = folder ?? "Choose folder…";
+      where.title = folder ?? "";
+      where.classList.toggle("unset", !folder);
+      make.disabled = !name.value.trim() || !folder;
+    };
+    const leave = (): void => {
+      form.replaceWith(box);
+      input.focus();
+    };
+    const go = (): void => {
+      if (make.disabled || !folder) return;
+      void window.v2?.create?.(name.value.trim(), folder);
+      close();
+    };
+    where.addEventListener("click", async () => {
+      folder = (await window.v2?.chooseFolder?.()) ?? folder;
+      mark();
+      (name.value.trim() ? make : name).focus();
+    });
+    name.addEventListener("input", mark);
+    form.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") leave();
+      else if (e.key === "Enter" && e.target === name) folder ? go() : where.click();
+      else return;
+      e.preventDefault();
+    });
+    make.addEventListener("click", go);
+    back.addEventListener("click", leave);
+    form.append(el("div", "picker-title", "New project"), el("div", "picker-label", "Name"), name, el("div", "picker-label", "Folder for its Claude sessions"), where, foot);
+    mark();
+    box.replaceWith(form);
+    name.focus();
+  };
 
   let all: Listed[] = [];
   let rows: Row[] = [];
@@ -93,8 +143,8 @@ export function mountPicker(root: HTMLElement, close: () => void): { remove(): v
   const choose = (i: number): void => {
     const row = rows[i];
     if (!row) return;
-    if (row.kind === "sticky") void window.v2?.pick?.(row.s.ws);
-    else void window.v2?.create?.(row.name);
+    if (row.kind === "create") return draft(row.name);
+    void window.v2?.pick?.(row.s.ws);
     close();
   };
   const remove = async (ws: string): Promise<void> => {
@@ -107,10 +157,7 @@ export function mountPicker(root: HTMLElement, close: () => void): { remove(): v
     await load();
   };
 
-  card.addEventListener("click", () => {
-    void window.v2?.create?.();
-    close();
-  });
+  card.addEventListener("click", () => draft(input.value.trim()));
   input.addEventListener("input", () => {
     at = 0;
     doomed = null;
@@ -145,7 +192,7 @@ export function mountPicker(root: HTMLElement, close: () => void): { remove(): v
   });
   // A click beside the block goes back to the sticky behind.
   host.addEventListener("mousedown", (e) => e.target === host && close());
-  host.addEventListener("mouseup", () => input.focus());
+  host.addEventListener("mouseup", () => box.isConnected && input.focus());
   void load();
   input.focus();
   return { remove: () => host.remove() };

@@ -189,15 +189,13 @@ export class Graph {
   /** The agents' emojis: a layer over the canvas, one mark per node that has one. */
   private icons: HTMLElement;
   private marks = new Map<string, HTMLElement>();
-  /** The blocks in the middle of a jump, and the timer that ends each. */
-  private jumps = new WeakMap<HTMLElement, number>();
-  /** The nodes whose agent is at work: their emoji bounces. */
+  /** The nodes whose agent is at work (their figure moves), and those whose agent is not running (it sleeps). */
   private working = new Set<string>();
-  /** The session (with its branches) of the node under the cursor: a finished task shows its emoji only while one of theirs is. */
-  private pointed: string | null = null;
-  /** The session whose blocks are on their feet: the one pointed at, and for a moment after. */
-  private stood: string | null = null;
-  private sit = 0;
+  private asleep = new Set<string>();
+  /** The nodes whose agent finished and has not been looked at: their figure hops until one is clicked. */
+  private finished = new Set<string>();
+  /** The node under the cursor: a finished task shows its agent only while the cursor is on it. */
+  private over: string | null = null;
 
   constructor(
     private container: HTMLElement,
@@ -249,21 +247,13 @@ export class Graph {
     this.cy.on("dragfree", "node", () => this.on.moved());
     this.cy.on("mouseover", "node.task", (e) => {
       e.target.addClass("hover");
-      this.pointed = (e.target.data("session") as string) || null;
-      clearTimeout(this.sit);
-      this.stood = this.pointed;
+      this.over = e.target.id();
       this.mark();
       this.note(e.target as NodeSingular);
     });
     this.cy.on("mouseout", "node.task", (e) => {
       e.target.removeClass("hover");
-      this.pointed = null;
-      // The blocks stay on their feet a moment after the cursor has gone, then jump back in.
-      clearTimeout(this.sit);
-      this.sit = window.setTimeout(() => {
-        this.stood = null;
-        this.mark();
-      }, 1500);
+      this.over = null;
       this.mark();
       this.note(null);
     });
@@ -322,19 +312,12 @@ export class Graph {
     if (fresh.length) requestAnimationFrame(() => fresh.forEach((n) => n.removeClass("fresh")));
   }
 
-  /** Which nodes' agents are at work now. */
-  busy(ids: Set<string>): void {
-    this.working = ids;
+  /** Which nodes' agents are at work now, and which are not running at all. */
+  agents(working: Set<string>, asleep: Set<string>, finished: Set<string>): void {
+    this.working = working;
+    this.asleep = asleep;
+    this.finished = finished;
     this.mark();
-  }
-
-  /** The block's jump played once: "out" of its fold onto its feet, or back "in" to it. */
-  private jump(m: HTMLElement, way: "in" | "out"): void {
-    m.classList.remove("in", "out");
-    void m.offsetWidth;
-    m.classList.add(way);
-    clearTimeout(this.jumps.get(m));
-    this.jumps.set(m, window.setTimeout(() => m.classList.remove(way), 760));
   }
 
   /** Every emoji put where its node is drawn now: on its top right corner. */
@@ -372,21 +355,22 @@ export class Graph {
         m.style.setProperty("--z", String(z));
         m.style.transform = `translate(${x - inset * z}px, ${y - line * z}px) translate(-100%, -100%)`;
       } else m.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${z})`;
-      const resting = n.hasClass("done") && n.data("session") !== this.pointed;
+      // A finished task's agent is put away, and comes out only while the cursor is on that very node.
+      const resting = n.hasClass("done") && n.id() !== this.over;
       const hidden = resting || n.hasClass("folded") || n.hasClass("fresh") || n.hasClass("editing");
-      // The block is never faded away, done or not: it sits on its node folded, and jumps out of
-      // the fold onto its feet while the cursor is on a node of its session (and back in after).
-      // Only a node that shows nothing of its own (folded up, just made, being renamed) has it down inside.
+      // The block is not faded: put away, it is down inside its node. It stands on its feet while
+      // its agent is running, and sleeps folded into its square while it is not.
+      const asleep = this.asleep.has(n.id());
       const jumper = isBlock(icon);
-      const away = jumper && (n.hasClass("folded") || n.hasClass("fresh") || n.hasClass("editing"));
-      const up = jumper && !away && !!this.stood && n.data("session") === this.stood;
-      if (jumper && m.dataset.drawn && up !== m.classList.contains("up")) this.jump(m, up ? "out" : "in");
-      m.dataset.drawn = "1";
+      const away = jumper && hidden;
+      const up = jumper && !asleep;
+      m.classList.toggle("asleep", asleep);
       m.classList.toggle("jumper", jumper);
       m.classList.toggle("away", away);
       m.classList.toggle("up", up);
       m.style.opacity = hidden && !jumper ? "0" : String(n.style("opacity"));
       m.classList.toggle("busy", this.working.has(n.id()));
+      m.classList.toggle("finished", this.finished.has(n.id()) && !hidden);
     });
     for (const [id, m] of this.marks) {
       if (seen.has(id)) continue;

@@ -15,15 +15,22 @@ type Bridge = {
   onSettings?(fn: (s: Settings) => void): void;
   folder?(): Promise<string | null>;
   pickFolder?(): Promise<string | null>;
+  chooseFolder?(): Promise<string | null>;
+  onFolder?(fn: (dir: string | null) => void): void;
+  rename?(ws: string, title: string): Promise<void>;
+  onTitle?(fn: (title: string) => void): void;
+  tabMenu?(ws: string): Promise<"rename" | null>;
   contexts?(ids: string[]): Promise<Record<string, number | null>>;
   onContext?(fn: (id: string, tokens: number | null, live: boolean) => void): void;
+  statuses?(ids: string[]): Promise<Record<string, State>>;
+  onStatus?(fn: (id: string, state: State) => void): void;
   onMode?(fn: (mode: "sticky" | "graph") => void): void;
   onOrigin?(fn: (at: { x: number; y: number }) => void): void;
   tabs?(): Promise<[Tab[], string | undefined]>;
   onTabs?(fn: (list: Tab[], me: string) => void): void;
   show?(ws: string): Promise<void>;
   close?(ws?: string): Promise<void>;
-  create?(name?: string): Promise<void>;
+  create?(name?: string, folder?: string): Promise<void>;
   onPickScreen?(fn: () => void): void;
   stickies?(): Promise<Listed[]>;
   pick?(ws: string): Promise<void>;
@@ -42,6 +49,9 @@ type Bridge = {
   grow?(): Promise<void>;
   shrink?(w: number, h: number): Promise<void>;
 };
+
+/** What a session's agent is doing, as Claude Code says: at work, between turns, or not running; null when it does not say. */
+export type State = "working" | "idle" | "closed" | null;
 
 /** An open sticky, as the tab strip shows it. */
 type Rect = { x: number; y: number; width: number; height: number };
