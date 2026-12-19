@@ -1209,7 +1209,7 @@ async function trayMenu() {
     { label: tileHidden ? "Show icon" : "Hide icon", click: () => hideTile(!tileHidden) },
     { type: "separator" },
     { label: "Settings…", click: () => openSettings() },
-    ...(updateReady ? [{ label: `Restart to update to ${updateReady}`, click: () => autoUpdater.quitAndInstall() }] : []),
+    updateReady() ? { label: `Restart to Update to ${updateReady()}`, click: () => restartToUpdate() } : { label: "Check for Updates…", click: () => void checkForUpdatesByHand() },
     { label: "Quit Bedrock", click: () => app.quit() },
   ]);
 }
@@ -1322,20 +1322,65 @@ function createView(ws, top = true) {
 }
 
 // Updates arrive on their own: the packaged app asks the bucket named in package.json's
-// `publish` for latest-mac.yml, fetches a newer zip in the background and installs it at the
-// next quit. Once it is on disk the menu-bar menu offers the restart. Off when run from the repo.
+// `publish` for latest-mac.yml a moment after launch and every half hour after that, and fetches
+// a newer zip in the background. Every page is told as soon as one is found (`v2-update`): a
+// plaque in the corner says it is downloading, then that it is ready, and offers the restart.
+// Left alone, it installs at the next quit, so "Later" costs nothing. Off when run from the repo.
 const { autoUpdater } = require("electron-updater");
-let updateReady = null;
+/** The newer Bedrock once one is found: `{ version, ready, percent }`; null while there is none. */
+let updateState = null;
+const updateReady = () => (updateState?.ready ? updateState.version : null);
+function tellUpdate(next) {
+  updateState = next;
+  for (const st of open.values()) if (!st.view.webContents.isDestroyed()) st.view.webContents.send("v2-update", updateState);
+}
 function startUpdates() {
   if (!app.isPackaged) return;
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.on("update-downloaded", (info) => (updateReady = String(info.version)));
+  autoUpdater.on("update-available", (info) => {
+    if (!updateReady()) tellUpdate({ version: String(info.version), ready: false, percent: 0 });
+  });
+  autoUpdater.on("download-progress", (progress) => {
+    if (!updateState || updateState.ready) return;
+    const percent = Math.floor(progress.percent || 0);
+    if (percent !== updateState.percent) tellUpdate({ ...updateState, percent });
+  });
+  autoUpdater.on("update-downloaded", (info) => tellUpdate({ version: String(info.version), ready: true, percent: 100 }));
+  // No network, a bucket outage, the app run off the mounted dmg: noted, and asked again later.
   autoUpdater.on("error", (err) => console.warn("update check failed:", err && err.message ? err.message : err));
   const check = () => autoUpdater.checkForUpdates().catch(() => null);
   setTimeout(check, 3000);
-  setInterval(check, 60 * 60 * 1000);
+  setInterval(check, 30 * 60 * 1000);
 }
+/** The menu-bar menu's Check for Updates…: the same poll, with an answer either way, since somebody asked. */
+async function checkForUpdatesByHand() {
+  const say = (message, detail) => dialog.showMessageBox({ type: "info", message, detail, buttons: ["OK"] });
+  if (!app.isPackaged) return say("Updates come with the packaged app", "Run from the repo, there is nothing to update to.");
+  if (updateReady()) {
+    const { response } = await dialog.showMessageBox({ type: "info", message: `Bedrock ${updateReady()} is downloaded`, detail: "It installs when Bedrock restarts.", buttons: ["Restart Now", "Later"], defaultId: 0, cancelId: 1 });
+    if (response === 0) restartToUpdate();
+    return;
+  }
+  let result;
+  try {
+    result = await autoUpdater.checkForUpdates();
+  } catch (err) {
+    return say("Could not check for updates", err && err.message ? err.message : String(err));
+  }
+  if (result?.isUpdateAvailable) say(`Bedrock ${result.updateInfo.version} is on its way`, "It is downloading now. A plaque in the corner of the window says when it is ready.");
+  else say(`Bedrock ${app.getVersion()} is the latest version`);
+}
+function restartToUpdate() {
+  if (!updateReady()) return false;
+  // The red light only puts the window away: this is a real quit.
+  quitting = true;
+  autoUpdater.quitAndInstall();
+  return true;
+}
+// A page opened after the update was found asks, rather than waiting for a message it missed.
+ipcMain.handle("v2-update-status", () => updateState);
+ipcMain.handle("v2-update-install", () => restartToUpdate());
 
 app.on("before-quit", () => (quitting = true));
 // Every sticky closed is not a quit: the menu-bar icon stays.

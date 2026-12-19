@@ -8,6 +8,7 @@ import { DEFAULTS, paint, settingsPage } from "./settings";
 import { SIDE, Sticky } from "./sticky";
 import { type State, createStore } from "./store";
 import { SHAPES, TINTS, tint, tinted } from "./invaders";
+import { mountUpdates } from "./update";
 
 /** The emojis agents are told apart by, and the small marks a fork adds to its parent's. */
 const FACES = [..."😀😎🤓🥳😇🤠😴🤔😜🥸😤🤯🥶😈🤖👻👽🤡😺🙃😬🤩😷🤑🧐😵🤗🥹😏🫡"];
@@ -502,6 +503,7 @@ async function start() {
   window.v2?.onTabs?.((list, me) => sticky.setTabs(list, me));
   // At launch Bedrock opens on the New window screen: the main process says so to the front page.
   window.v2?.onPickScreen?.(() => sticky.pick(true));
+  mountUpdates(root);
   window.v2?.tabs?.().then(([list, me]) => sticky.setTabs(list, me));
 }
 
