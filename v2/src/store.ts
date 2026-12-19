@@ -32,6 +32,12 @@ type Bridge = {
   close?(ws?: string): Promise<void>;
   create?(name?: string, folder?: string): Promise<void>;
   onPickScreen?(fn: () => void): void;
+  setup?(): Promise<number | null>;
+  setupStep?(step: number | null): Promise<void>;
+  onSetupStep?(fn: (step: number | null) => void): void;
+  setupRun?(what: "install" | "signin"): Promise<void>;
+  preflight?(): Promise<Preflight>;
+  copy?(text: string): Promise<void>;
   updateStatus?(): Promise<Update | null>;
   updateInstall?(): Promise<boolean>;
   onUpdate?(fn: (state: Update | null) => void): void;
@@ -62,6 +68,9 @@ type Rect = { x: number; y: number; width: number; height: number };
 export type Film = { img: string; win: Rect; a: Rect; b: Rect; chipA: Rect; chipB: Rect; faceA: string | null; faceB: string | null; ms: number };
 
 export type Tab = { ws: string; title: string };
+
+/** Whether a chat can open: Claude Code here, and signed in; with the commands that fix each. */
+export type Preflight = { installed: boolean; signedIn: boolean; install: string; signin: string };
 
 /** A newer Bedrock: downloading (`percent` so far) or `ready` to restart into. */
 export type Update = { version: string; ready: boolean; percent: number };

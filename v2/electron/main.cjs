@@ -66,6 +66,19 @@ const folderOf = async (ws) => {
   return dir && (await fs.stat(dir).catch(() => null))?.isDirectory() ? dir : null;
 };
 ipcMain.handle("v2-folder", (e) => folderOf(wsOf(e)));
+/**
+ * The folder a new chat starts in: the project's own, else one made for it beside its file
+ * (~/Documents/bedrock-v2/<project>/), kept as its folder. Nobody is asked to choose one first;
+ * it can be changed from the tab's menu.
+ */
+async function homeOf(ws) {
+  const dir = await folderOf(ws);
+  if (dir) return dir;
+  const made = path.join(ROOT, ws);
+  await fs.mkdir(made, { recursive: true });
+  await setFolder(ws, made);
+  return made;
+}
 /** The folder dialog; null when it is cancelled. */
 const chooseFolder = async (now) => {
   const r = await dialog.showOpenDialog(shell, {
@@ -141,7 +154,7 @@ async function contextOf(file) {
 
 const watched = new Map();
 /** A session not on disk yet (just opened) is looked for again for a while, then watched. */
-function lookLater(e, id, tries = 60) {
+function lookLater(e, id, tries = 200) {
   setTimeout(async () => {
     const file = await sessionFile(id);
     if (!file) return tries > 1 && lookLater(e, id, tries - 1);
@@ -329,13 +342,11 @@ ipcMain.handle("v2-open", async (e, how) => {
 end tell`);
     return;
   }
-  // No agent is started for a project with no folder: the page asks for one first.
-  if (!(await folderOf(wsOf(e)))) return;
   const from = how.fork || how.id;
   const file = await sessionFile(from);
   // A session that exists resumes where it ran; a new one starts in the sticky's folder, else
   // where its parent's did (`near`), else in the home folder.
-  const folder = file ? null : await folderOf(wsOf(e));
+  const folder = file ? null : await homeOf(wsOf(e));
   const nearFile = !file && !folder && how.near ? await sessionFile(how.near) : null;
   const cwd = (file && (await headOf(file)).cwd) || folder || (nearFile && (await headOf(nearFile)).cwd) || os.homedir();
   const claude = how.fork
@@ -384,6 +395,69 @@ end tell`);
   return new Promise((resolve) =>
     execFile("/bin/zsh", ["-lc", `cd ${sh(cwd)} && claude -p --resume ${sh(to)} ${sh(note)}`], { timeout: 180000 }, (err) => resolve(err ? null : "sent")),
   );
+});
+
+/*
+ * Get started: the box in the graph's corner walks through the steps one at a time (guide.ts);
+ * which one it is on is kept here, in .notes/setup.json, for every page. Opening a chat first asks
+ * whether Claude Code is here and signed in (v2-preflight): when it is not, the page shows what to
+ * do instead of a Terminal that would only fail.
+ */
+const SETUP = path.join(NOTES, "setup.json");
+/** The project Get started is done in, opened in front at launch until it is over. */
+const SETUP_WS = "Setup";
+const INSTALL = "curl -fsSL https://claude.ai/install.sh | bash";
+const SIGNIN = "claude auth login";
+/** Where `claude` is; kept once found, as is being signed in. */
+let claudeAt = null;
+let signedIn = false;
+/** A command through a login shell, so it finds what Terminal would; its output, or null. */
+const viaShell = (cmd, timeout = 20000) =>
+  new Promise((resolve) => execFile("/bin/zsh", ["-lc", cmd], { timeout }, (err, out) => resolve(err ? null : String(out).trim())));
+async function findClaude() {
+  if (claudeAt) return claudeAt;
+  // On the shell's PATH, else where the installers put it (a PATH set only in .zshrc is not seen here).
+  const places = [(await viaShell("command -v claude"))?.split("\n").pop(), path.join(os.homedir(), ".local", "bin", "claude"), path.join(os.homedir(), ".claude", "local", "claude"), "/opt/homebrew/bin/claude", "/usr/local/bin/claude"];
+  for (const at of places) if (at && (await fs.stat(at).catch(() => null))) return (claudeAt = at);
+  return null;
+}
+async function checkSignedIn() {
+  if (signedIn || !claudeAt) return signedIn;
+  try {
+    signedIn = !!JSON.parse((await viaShell(`${sh(claudeAt)} auth status --json`)) || "{}").loggedIn;
+  } catch {
+    signedIn = false;
+  }
+  return signedIn;
+}
+ipcMain.handle("v2-preflight", async () => {
+  const installed = !!(await findClaude());
+  return { installed, signedIn: installed && (await checkSignedIn()), install: INSTALL, signin: SIGNIN };
+});
+// The two fixes, run in Terminal where they can be watched and answered; or copied, to run by hand.
+ipcMain.handle("v2-setup-run", async (_e, what) => {
+  const line = what === "install" ? INSTALL : what === "signin" ? `${claudeAt ? sh(claudeAt) : "claude"} auth login` : null;
+  if (!line) return;
+  await osa(`tell application "Terminal"
+  activate
+  do script ${as(line)}
+end tell`);
+});
+ipcMain.handle("v2-copy", (_e, text) => require("electron").clipboard.writeText(String(text)));
+/** The step the guide is on; null once it is over (every step done, or closed). */
+async function setupStep() {
+  try {
+    const o = JSON.parse((await read(SETUP)) || "{}");
+    return o.over ? null : Number.isInteger(o.step) ? o.step : 0;
+  } catch {
+    return 0;
+  }
+}
+ipcMain.handle("v2-setup", () => setupStep());
+ipcMain.handle("v2-setup-step", async (_e, step) => {
+  const next = Number.isInteger(step) && step >= 0 ? { step } : { over: true };
+  await write(SETUP, JSON.stringify(next));
+  for (const st of open.values()) if (!st.view.webContents.isDestroyed()) st.view.webContents.send("v2-setup-step", next.over ? null : step);
 });
 
 /** Claude Code's folder for a working directory: every character but letters and digits a dash. */
@@ -442,8 +516,8 @@ ipcMain.handle("v2-menu", async (e, opts) => {
 
 let tray = null;
 let quitting = false;
-/** Set at launch until the front page is ready: Bedrock then opens on the New window screen. */
-let greeting = false;
+/** Set at launch until the front page is ready, which then opens by itself: on the New window screen ("pick"), or its graph ("graph"). */
+let greeting = null;
 
 /**
  * ONE window. Each open sticky is a view inside it, and a tab on every page's tab strip: the
@@ -582,8 +656,8 @@ ipcMain.handle("v2-tabs", async (e) => {
     if (st.unfolding) e.sender.send("v2-unfold");
     // Just launched: the window opens out of the tile by itself, on the New window screen.
     if (greeting && st === front()) {
-      greeting = false;
-      e.sender.send("v2-pick-screen");
+      if (greeting === "pick") e.sender.send("v2-pick-screen");
+      greeting = null;
       unwrap();
     }
   }
@@ -1419,16 +1493,22 @@ app.whenReady().then(async () => {
   // It starts put away: the tile, which opens the graph.
   wrapped = true;
   if (!spot) spot = defaultSpot();
+  // Until Get started is over, Bedrock opens on its own project for it, Setup, in front.
+  const setup = (await setupStep()) != null;
+  if (setup && (await read(stickyFile(SETUP_WS))) == null) await write(stickyFile(SETUP_WS), `# ${SETUP_WS}\n`);
   const there = new Set((await workspaces()).map((w) => w.ws));
   const reopen = last.filter((ws) => there.has(ws));
   // The tabs in the order they stood in, and the one that was in front in front again.
   const inOrder = [...order.filter((ws) => reopen.includes(ws)), ...reopen.filter((ws) => !order.includes(ws))];
-  for (const ws of inOrder.length ? inOrder : ["sticky"]) createView(ws, false);
-  if (reopen.length) {
-    stack = reopen;
+  const tabsNow = inOrder.length ? inOrder : setup ? [] : ["sticky"];
+  if (setup && !tabsNow.includes(SETUP_WS)) tabsNow.push(SETUP_WS);
+  for (const ws of tabsNow) createView(ws, false);
+  if (reopen.length || setup) {
+    stack = setup ? [SETUP_WS, ...reopen.filter((ws) => ws !== SETUP_WS)] : reopen;
     remember();
     layout();
   }
   showBubble();
-  greeting = true;
+  // Opens by itself: on the Setup project's graph, else on the New window screen.
+  greeting = setup ? "graph" : "pick";
 });

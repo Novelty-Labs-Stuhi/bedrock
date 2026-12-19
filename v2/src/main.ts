@@ -9,6 +9,8 @@ import { SIDE, Sticky } from "./sticky";
 import { type State, createStore } from "./store";
 import { SHAPES, TINTS, tint, tinted } from "./invaders";
 import { mountUpdates } from "./update";
+import { mountGuide } from "./guide";
+import { connect } from "./connect";
 
 /** The emojis agents are told apart by, and the small marks a fork adds to its parent's. */
 const FACES = [..."😀😎🤓🥳😇🤠😴🤔😜🥸😤🤯🥶😈🤖👻👽🤡😺🙃😬🤩😷🤑🧐😵🤗🥹😏🫡"];
@@ -161,6 +163,12 @@ async function start() {
   };
   let mode: "sticky" | "graph" = "sticky";
   let busy = false;
+  const guide = mountGuide(root);
+  /** A chat opens only where it can: Claude Code here and signed in, else the sticky says what to do. */
+  const connected = async (): Promise<boolean> => {
+    const p = await window.v2?.preflight?.();
+    return !p || (p.installed && p.signedIn) || connect(root, p);
+  };
   /** Where the sticky sat on screen before the graph opened. */
   let home = { ...at };
 
@@ -201,18 +209,10 @@ async function start() {
     measure();
     recolor();
   };
-  /** No agent without a folder for its sessions: a project with none is asked for one, and nothing starts if none is given. */
-  const housed = async (): Promise<boolean> => {
-    if (!window.v2?.folder) return true;
-    if (await window.v2.folder()) return true;
-    const dir = (await window.v2.pickFolder?.()) ?? null;
-    sticky.setFolder(dir);
-    return !!dir;
-  };
   const terminal = {
     /** Its session in a terminal: resumed, forked the first time, or started on the task's text. */
     async open(id: string) {
-      if (!(await housed())) return;
+      if (!(await connected())) return;
       const t = task(id);
       if (!t) return;
       const k = key(t.text);
@@ -231,7 +231,7 @@ async function start() {
       store.open({ id: fresh, near: parentSession(k) });
     },
     async fork(id: string, from?: string) {
-      if (!(await housed())) return;
+      if (!(await connected())) return;
       const t = task(id);
       const k = t && key(t.text);
       const source = from ?? (k ? sessionOf(sessions[k]) : undefined);
@@ -303,6 +303,7 @@ async function start() {
     toggle(id: string) {
       const t = doc.tasks.find((x) => x.id === id);
       if (t) t.done = !t.done;
+      if (t?.done) guide.did("done");
       commit();
     },
     add(text: string, at?: Point) {
@@ -310,6 +311,7 @@ async function start() {
       doc.tasks.push({ id, text, done: false });
       place(text, at);
       commit();
+      guide.did("add");
       // Made on the graph: only the new node moves, and only if it landed on another.
       if (mode === "graph" && at) graph.nudge(id).then(remember);
     },
@@ -320,6 +322,7 @@ async function start() {
       links.push([key(parent.text), key(text)]);
       follow(key(parent.text), key(text), how);
       actions.add(text, at);
+      guide.did(how === "fork" ? "fork" : "followup");
     },
     /** A task made under another on the sticky: right below it (after its children), linked parent → child. */
     menu: (id: string) => terminal.menu(id),
@@ -341,6 +344,7 @@ async function start() {
       follow(pk, key(text), how);
       store.saveGraph(layout, links, sessions);
       commit();
+      guide.did(how === "fork" ? "fork" : "followup");
     },
     /** The list in a new order, as dragged on the sticky. */
     reorder(ids: string[]) {
@@ -416,6 +420,8 @@ async function start() {
     if (dir !== undefined) sticky.setFolder(dir);
   });
   window.v2?.onStatus?.((id, state) => {
+    // A claude now holds the session: a chat has really started.
+    if (state === "idle" || state === "working") guide.did("open");
     // A turn that ends (at work, then waiting) is a completed one; back at work, or gone, it is not.
     if (state === "idle" && states.get(id) === "working") finished.add(id);
     else if (state !== "idle") finished.delete(id);
@@ -423,6 +429,8 @@ async function start() {
     pulse();
   });
   store.onContext((id, tokens, working) => {
+    // Its transcript is on disk: the chat has really started (a first message sent).
+    if (tokens != null && context.get(id) == null) guide.did("open");
     context.set(id, tokens);
     recolor();
     if (!working) return;
