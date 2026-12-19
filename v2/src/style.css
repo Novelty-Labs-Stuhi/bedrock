@@ -546,3 +546,13 @@ ul.sorting .text { cursor: grabbing; }
   28%, 100% { transform: translateY(0); }
 }
 @media (prefers-reduced-motion: reduce) { .icons span.finished b { animation: none; } }
+
+/* A newer Bedrock: the bottom-left corner, over every screen (the switch keeps the right). */
+.update { position: absolute; z-index: 21; left: 12px; bottom: 12px; display: none; align-items: center; gap: 8px; padding: 5px 5px 5px 11px; font-size: 12px; color: var(--on-bg); background: var(--bg); border: 1px solid color-mix(in srgb, var(--on-bg) 22%, transparent); border-radius: 3px; }
+.update.open { display: flex; }
+.update-word { white-space: nowrap; margin-right: 2px; }
+.update button { all: unset; font-size: 12px; padding: 3px 9px; border-radius: 2px; cursor: pointer; }
+.update .update-go { color: var(--bg); background: var(--on-bg); }
+.update .update-go:disabled { opacity: 0.6; cursor: default; }
+.update .update-later { color: color-mix(in srgb, var(--on-bg) 55%, transparent); }
+.update .update-later:hover { color: var(--on-bg); }

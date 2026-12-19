@@ -32,6 +32,9 @@ type Bridge = {
   close?(ws?: string): Promise<void>;
   create?(name?: string, folder?: string): Promise<void>;
   onPickScreen?(fn: () => void): void;
+  updateStatus?(): Promise<Update | null>;
+  updateInstall?(): Promise<boolean>;
+  onUpdate?(fn: (state: Update | null) => void): void;
   stickies?(): Promise<Listed[]>;
   pick?(ws: string): Promise<void>;
   remove?(ws: string): Promise<void>;
@@ -59,6 +62,9 @@ type Rect = { x: number; y: number; width: number; height: number };
 export type Film = { img: string; win: Rect; a: Rect; b: Rect; chipA: Rect; chipB: Rect; faceA: string | null; faceB: string | null; ms: number };
 
 export type Tab = { ws: string; title: string };
+
+/** A newer Bedrock: downloading (`percent` so far) or `ready` to restart into. */
+export type Update = { version: string; ready: boolean; percent: number };
 
 declare global {
   interface Window {
