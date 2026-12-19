@@ -1,7 +1,7 @@
 // The New window screen, behind the + of the tab strip: a card to start a new sticky, and under
 // it every sticky there is, the last worked on first, to search, open or delete. After the
-// vault picker of the first Bedrock. A new project is a step of its own: its name, and the
-// folder its Claude sessions start in; it is made once it has both.
+// vault picker of the first Bedrock. A new project is a step of its own: its name, and if wanted
+// the folder its Claude sessions start in (else one of its own is made beside its file).
 
 export type Listed = { ws: string; title: string; open: boolean; edited: number };
 type Row = { kind: "sticky"; s: Listed } | { kind: "create"; name: string };
@@ -60,18 +60,18 @@ export function mountPicker(root: HTMLElement, close: () => void): { remove(): v
     foot.append(back, make);
     let folder: string | null = null;
     const mark = (): void => {
-      where.textContent = folder ?? "Choose folder…";
+      where.textContent = folder ?? "Its own, beside its file";
       where.title = folder ?? "";
       where.classList.toggle("unset", !folder);
-      make.disabled = !name.value.trim() || !folder;
+      make.disabled = !name.value.trim();
     };
     const leave = (): void => {
       form.replaceWith(box);
       input.focus();
     };
     const go = (): void => {
-      if (make.disabled || !folder) return;
-      void window.v2?.create?.(name.value.trim(), folder);
+      if (make.disabled) return;
+      void window.v2?.create?.(name.value.trim(), folder ?? undefined);
       close();
     };
     where.addEventListener("click", async () => {
@@ -82,13 +82,13 @@ export function mountPicker(root: HTMLElement, close: () => void): { remove(): v
     name.addEventListener("input", mark);
     form.addEventListener("keydown", (e) => {
       if (e.key === "Escape") leave();
-      else if (e.key === "Enter" && e.target === name) folder ? go() : where.click();
+      else if (e.key === "Enter" && e.target === name) go();
       else return;
       e.preventDefault();
     });
     make.addEventListener("click", go);
     back.addEventListener("click", leave);
-    form.append(el("div", "picker-title", "New project"), el("div", "picker-label", "Name"), name, el("div", "picker-label", "Folder for its Claude sessions"), where, foot);
+    form.append(el("div", "picker-title", "New project"), el("div", "picker-label", "Name"), name, el("div", "picker-label", "Folder its chats start in (optional)"), where, foot);
     mark();
     box.replaceWith(form);
     name.focus();

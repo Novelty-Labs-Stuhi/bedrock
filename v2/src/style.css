@@ -556,3 +556,46 @@ ul.sorting .text { cursor: grabbing; }
 .update .update-go:disabled { opacity: 0.6; cursor: default; }
 .update .update-later { color: color-mix(in srgb, var(--on-bg) 55%, transparent); }
 .update .update-later:hover { color: var(--on-bg); }
+
+/* Get started: one square box in the graph's top-left corner, a checkbox and the step (guide.ts). */
+.guide { position: absolute; z-index: 5; left: 16px; top: calc(var(--top) + 16px); max-width: 290px; display: flex; align-items: flex-start; gap: 10px; padding: 8px 8px 8px 10px; font-size: 13px; font-weight: 600; line-height: 17px; color: var(--on-bg); background: var(--bg); border: 1.3px solid var(--on-bg); border-radius: 0; cursor: default; user-select: none; }
+.guide svg { flex: none; width: 13px; height: 13px; margin-top: 2px; }
+.guide svg rect { fill: none; stroke: currentColor; stroke-width: 1.4; }
+.guide svg path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: square; stroke-dasharray: 14; stroke-dashoffset: 14; }
+.guide.done svg path { stroke-dashoffset: 0; transition: stroke-dashoffset 0.28s ease-out; }
+.guide-x { all: unset; flex: none; width: 16px; margin-left: -2px; line-height: 17px; text-align: center; font-weight: 400; color: color-mix(in srgb, var(--on-bg) 55%, transparent); cursor: pointer; visibility: hidden; }
+.guide:hover .guide-x { visibility: visible; }
+.guide-x:hover { color: var(--on-bg); }
+
+/* Connect Claude Code: a chat asked for where Claude Code is missing or signed out (connect.ts). A
+   square panel over the graph, which stays in sight round it. */
+.connect-screen { position: absolute; z-index: 15; inset: var(--top) 0 0 0; display: flex; align-items: center; justify-content: center; padding: 16px; pointer-events: none; color: var(--on-bg); --faint: color-mix(in srgb, var(--on-bg) 55%, transparent); --hair: color-mix(in srgb, var(--on-bg) 16%, transparent); }
+.connect { position: relative; pointer-events: auto; width: min(460px, 100%); box-sizing: border-box; padding: 18px 20px 16px; background: var(--bg); border: 1.3px solid var(--on-bg); border-radius: 0; outline: none; }
+.connect-x { all: unset; position: absolute; top: 8px; right: 10px; width: 20px; height: 20px; line-height: 20px; text-align: center; font-size: 16px; color: var(--faint); cursor: pointer; }
+.connect-x:hover { color: var(--on-bg); }
+.connect-title { font-size: 15px; font-weight: 600; margin-bottom: 6px; }
+.connect-lead { color: var(--faint); font-size: 12px; line-height: 1.45; margin-bottom: 16px; }
+.connect-rows { display: flex; flex-direction: column; gap: 16px; }
+.connect-row { display: flex; align-items: flex-start; gap: 12px; font-size: 13px; }
+.connect-row svg { flex: none; width: 13px; height: 13px; margin-top: 2px; }
+.connect-row svg rect { fill: none; stroke: currentColor; stroke-width: 1.4; }
+.connect-row svg path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: square; visibility: hidden; }
+.connect-row.ok svg path { visibility: visible; }
+.connect-row.ok .connect-name { color: var(--faint); }
+.connect-body { flex: 1; min-width: 0; }
+.connect-name { font-weight: 600; line-height: 17px; }
+.connect-line { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.connect-line code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font: 12px ui-monospace, Menlo, monospace; padding: 5px 8px; border: 1px solid var(--hair); user-select: text; }
+.connect-btn { all: unset; flex: none; font-size: 12px; padding: 4px 9px; border: 1px solid var(--hair); cursor: pointer; }
+.connect-btn:hover { border-color: var(--faint); }
+.connect-btn.solid { color: var(--bg); background: var(--on-bg); border-color: var(--on-bg); }
+.connect-btn:disabled { opacity: 0.4; cursor: default; }
+.connect-wait { margin-top: 16px; color: var(--faint); font-size: 12px; }
+
+/* Get started's last step: the + of the tab strip glows, slowly, until it is clicked. */
+.glow-new .newtab { animation: new-glow 2.4s ease-in-out infinite; }
+@keyframes new-glow {
+  0%, 100% { color: var(--muted, inherit); box-shadow: 0 0 0 0 transparent; }
+  50% { color: var(--on-bg); background: color-mix(in srgb, var(--on-bg) 18%, transparent); box-shadow: 0 0 10px 2px color-mix(in srgb, var(--on-bg) 45%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { .glow-new .newtab { animation: none; outline: 1px solid var(--on-bg); } }
