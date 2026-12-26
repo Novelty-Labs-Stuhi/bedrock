@@ -353,6 +353,9 @@ ul.sorting .text { cursor: grabbing; }
 .settings .seg .thumb { position: absolute; top: 2px; bottom: 2px; border-radius: 6px; background: #fff; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.04), 0 2px 6px rgba(0, 0, 0, 0.1); transition: left 0.22s cubic-bezier(0.3, 0.7, 0.2, 1), width 0.22s cubic-bezier(0.3, 0.7, 0.2, 1); }
 .settings .seg button { all: unset; position: relative; z-index: 1; padding: 3px 11px; font-size: 12px; line-height: 16px; color: #3a3a3c; border-radius: 6px; cursor: default; transition: color 0.15s; }
 .settings .seg button.on { color: #1d1d1f; font-weight: 500; }
+.settings .press { all: unset; padding: 3px 12px; font-size: 12px; line-height: 16px; color: #1d1d1f; border-radius: 6px; background: rgba(118, 118, 128, 0.12); cursor: default; }
+.settings .press:hover { background: rgba(118, 118, 128, 0.2); }
+.settings .press:disabled { opacity: 0.5; }
 .settings .presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 8px; }
 .settings .preset { all: unset; display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 11px; color: #3a3a3c; cursor: default; }
 .settings .preset svg { display: block; width: 100%; aspect-ratio: 72 / 46; border-radius: 8px; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 1px 2px rgba(0, 0, 0, 0.06); transition: box-shadow 0.15s, transform 0.15s; }
@@ -566,6 +569,7 @@ ul.sorting .text { cursor: grabbing; }
 .guide-x { all: unset; flex: none; width: 16px; margin-left: -2px; line-height: 17px; text-align: center; font-weight: 400; color: color-mix(in srgb, var(--on-bg) 55%, transparent); cursor: pointer; visibility: hidden; }
 .guide:hover .guide-x { visibility: visible; }
 .guide-x:hover { color: var(--on-bg); }
+.guide-line { display: flex; gap: 6px; margin-top: 8px; --faint: color-mix(in srgb, var(--on-bg) 55%, transparent); --hair: color-mix(in srgb, var(--on-bg) 30%, transparent); }
 
 /* Connect Claude Code: a chat asked for where Claude Code is missing or signed out (connect.ts). A
    square panel over the graph, which stays in sight round it. */
@@ -599,3 +603,54 @@ ul.sorting .text { cursor: grabbing; }
   50% { color: var(--on-bg); background: color-mix(in srgb, var(--on-bg) 18%, transparent); box-shadow: 0 0 10px 2px color-mix(in srgb, var(--on-bg) 45%, transparent); }
 }
 @media (prefers-reduced-motion: reduce) { .glow-new .newtab { animation: none; outline: 1px solid var(--on-bg); } }
+
+/* Artifacts: what is written beside a shape, straight on the graph, and the sheet one is read on. */
+.art-name, .art-write { position: absolute; left: 0; top: 0; z-index: 5; font: 600 12px/1.35 system-ui, -apple-system, "Helvetica Neue", sans-serif; }
+.art-name { color: var(--node); white-space: nowrap; pointer-events: none; }
+.look-smooth .art-name, .look-classic .art-name { color: var(--on-bg); }
+.art-name.wrong { color: #ff8068; }
+.art-name[hidden] { display: none; }
+.art-write { width: 21em; }
+.art-head { font-size: 0.92em; font-weight: 700; }
+.art-field, .art-title, .art-text, .art-link { all: unset; display: block; box-sizing: border-box; width: 100%; user-select: text; overflow: hidden; resize: none; white-space: pre-wrap; overflow-wrap: anywhere; caret-color: currentColor; }
+.art-field { color: var(--on-bg); }
+.art-field::placeholder, .art-title::placeholder, .art-text::placeholder { color: color-mix(in srgb, var(--on-bg) 40%, var(--bg)); }
+
+.app.reading #graph { opacity: 0.25; transition: opacity 0.16s; }
+.art-veil { position: absolute; inset: var(--top) 0 0 0; z-index: 8; display: flex; align-items: center; justify-content: center; padding: 18px; animation: art-in 0.16s ease-out; }
+.art-veil.away { opacity: 0; pointer-events: none; transition: opacity 0.16s; }
+@keyframes art-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .art-veil { animation: none; } }
+.art-sheet { display: flex; flex-direction: column; width: min(560px, 100%); max-height: 100%; padding: 18px 20px 6px; border: 1.5px solid var(--art); background: var(--bg); color: var(--on-bg); font: 13.5px/1.55 system-ui, -apple-system, "Helvetica Neue", sans-serif; }
+.art-top { display: flex; align-items: baseline; gap: 14px; flex: none; }
+.art-title { flex: 1; min-width: 0; font: 700 17px/1.3 system-ui, -apple-system, "Helvetica Neue", sans-serif; color: var(--art); }
+.art-act { all: unset; flex: none; font: 600 12px system-ui, -apple-system, "Helvetica Neue", sans-serif; color: var(--art); cursor: pointer; }
+.art-act:hover, .art-act:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+.art-act[hidden] { display: none; }
+.art-link { flex: none; margin: 2px 0 10px; font: 500 12px/1.5 system-ui, -apple-system, "Helvetica Neue", sans-serif; color: color-mix(in srgb, var(--on-bg) 65%, var(--bg)); white-space: nowrap; text-overflow: ellipsis; }
+.art-link::placeholder { color: color-mix(in srgb, var(--on-bg) 45%, var(--bg)); }
+.art-link.wrong { color: #ff8068; }
+.art-body { flex: 1 1 auto; min-height: 90px; overflow-y: auto; padding-bottom: 14px; cursor: text; }
+.art-text { display: none; min-height: 90px; }
+.edit .art-text { display: block; }
+.edit .art-read { display: none; }
+.art-read { user-select: text; overflow-wrap: anywhere; }
+.art-read > :first-child { margin-top: 0; }
+.art-read p { margin: 0 0 9px; }
+.art-read h2, .art-read h3 { margin: 16px 0 6px; font-size: 14.5px; line-height: 1.35; }
+.art-read h3 { font-size: 13.5px; }
+.art-read ul, .art-read ol, .art-read li { all: revert; }
+.art-read ul, .art-read ol { margin: 0 0 9px; padding-left: 19px; }
+.art-read li { margin: 2px 0; }
+.art-read li > ul, .art-read li > ol { margin: 0; }
+.art-read a { color: var(--art); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.art-read code, .art-read pre { font: 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace; background: color-mix(in srgb, var(--on-bg) 9%, var(--bg)); }
+.art-read code { padding: 1px 4px; }
+.art-read pre { margin: 0 0 10px; padding: 9px 11px; overflow-x: auto; }
+.art-read blockquote { margin: 0 0 9px; padding-left: 11px; border-left: 2px solid var(--art); }
+.art-read hr { border: 0; border-top: 1px solid color-mix(in srgb, var(--on-bg) 20%, var(--bg)); margin: 14px 0; }
+.art-read div:has(> table) { overflow-x: auto; margin-bottom: 10px; }
+.art-read table { border-collapse: collapse; font-size: 12.5px; }
+.art-read th, .art-read td { padding: 4px 12px 4px 0; text-align: left; vertical-align: top; border-bottom: 1px solid color-mix(in srgb, var(--on-bg) 18%, var(--bg)); }
+.art-read .art-head { color: var(--art); font-size: 12px; }
+.art-read .art-still { color: color-mix(in srgb, var(--on-bg) 50%, var(--bg)); }

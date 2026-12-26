@@ -11,6 +11,7 @@ import cola from "cytoscape-cola";
 import { NO_SESSION, key, type Doc, type Point, type Task } from "./model";
 import { DEFAULTS, inkOn, type Settings } from "./settings";
 import { GAP, ringFor, wheel, type Slice } from "./wheel";
+import { Arrivals } from "./arrive";
 import { invader, isBlock, isInvader, standWidth } from "./invaders";
 
 cytoscape.use(cola);
@@ -80,7 +81,25 @@ const cornerOf = (look: Settings, h: number): number =>
 /** A task drawn out of another from the menu: on the same session, or a fork of it. */
 export type How = "same" | "fork";
 
+/** The shapes artifacts come in: how big, and their corners from -1 to 1 across that. */
+const round = (from: number, to: number, y: (s: number) => number): number[] =>
+  Array.from({ length: 33 }, (_, i) => from + ((to - from) * i) / 32).flatMap((a) => [Math.cos(a), y(Math.sin(a))].map((v) => Math.max(-1, Math.min(1, Number(v.toFixed(4))))));
+const SOLIDS: Record<string, { w: number; h: number; points: number[] }> = {
+  pentagon: { w: 53, h: 50, points: [0, -1, 1, -0.236, 0.618, 1, -0.618, 1, -1, -0.236] },
+  circle: { w: 49, h: 49, points: round(0, Math.PI * 2, (s) => s) },
+  triangle: { w: 56, h: 48, points: [0, -1, 1, 1, -1, 1] },
+  square: { w: 45, h: 45, points: [-1, -1, 1, -1, 1, 1, -1, 1] },
+  half: { w: 59, h: 29.5, points: round(Math.PI, Math.PI * 2, (s) => s * 2 + 1) },
+};
+
 type Actions = {
+  /** The canvas pressed: true when that only ended something being written on it. */
+  pressed(): boolean;
+  artifact(node: string): void;
+  artifactMenu(node: string): void;
+  attach(node: string, task: string): void;
+  over(node: string | null): void;
+  space(at: Point): void;
   open(id: string): void;
   menu(id: string): void;
   create(text: string, at: Point): void;
@@ -153,6 +172,23 @@ function style(look: Settings): cytoscape.StylesheetJson {
     { selector: "node.task.editing", style: { "text-opacity": 0 } },
     { selector: "node.task.folded", style: { width: DOT, height: DOT, "text-opacity": 0, "border-width": 1 } },
     { selector: "node.task.fresh", style: { opacity: 0.45, "text-opacity": 0 } },
+    {
+      selector: "node.artifact",
+      style: {
+        shape: "polygon",
+        width: "data(w)",
+        height: "data(h)",
+        "background-color": "data(color)",
+        "border-width": 0,
+        "overlay-opacity": 0,
+        "transition-property": "width, height, opacity",
+        "transition-duration": FADE,
+      },
+    },
+    // Corners cannot be read off a node's data: a rule for each.
+    ...Object.entries(SOLIDS).map(([solid, { points }]) => ({ selector: `node.artifact[solid = "${solid}"]`, style: { "shape-polygon-points": points } })),
+    { selector: "node.artifact.folded", style: { width: DOT, height: DOT } },
+    { selector: "node.dim, edge.dim", style: { opacity: 0.3 } },
     { selector: "node.draft", style: { ...box, width: DRAFT.w, height: DRAFT.h, "border-style": "dashed", label: "", opacity: 0.6 } },
     {
       selector: "edge",
@@ -163,13 +199,15 @@ function style(look: Settings): cytoscape.StylesheetJson {
         "line-color": "data(color)",
         "curve-style": "straight",
         "overlay-opacity": 0,
+        "transition-property": "opacity",
+        "transition-duration": FADE,
       },
     },
     { selector: "edge.draft", style: { opacity: 0.6 } },
     // The line in hand: its loose end is an invisible point that follows the pointer.
     { selector: "node.aim", style: { width: 1, height: 1, opacity: 0, events: "no" } },
     { selector: "edge.aim", style: { opacity: 0.6, events: "no" } },
-    { selector: "node.task.source", style: { "underlay-color": css("--on-bg") || css("--ink"), "underlay-opacity": 0.18, "underlay-padding": 5, "underlay-shape": "round-rectangle" } },
+    { selector: "node.source", style: { "underlay-color": css("--on-bg") || css("--ink"), "underlay-opacity": 0.18, "underlay-padding": 5, "underlay-shape": "round-rectangle" } },
   ] as unknown as cytoscape.StylesheetJson;
 }
 
@@ -183,7 +221,7 @@ export class Graph {
   /** The node a line is being drawn out of. */
   private source: NodeSingular | null = null;
   /** Set when the line came from the wheel: on the same session (+), or a fork, which only makes a new task. */
-  private how: How | undefined;
+  private how: How | "join" | undefined;
   /** How nodes are drawn, from Settings. */
   private look: Settings = DEFAULTS;
   /** The agents' emojis: a layer over the canvas, one mark per node that has one. */
@@ -196,6 +234,7 @@ export class Graph {
   private finished = new Set<string>();
   /** The node under the cursor: a finished task shows its agent only while the cursor is on it. */
   private over: string | null = null;
+  private arrivals: Arrivals;
 
   constructor(
     private container: HTMLElement,
@@ -209,27 +248,35 @@ export class Graph {
       boxSelectionEnabled: false,
       autounselectify: true,
     });
+    this.arrivals = new Arrivals(this.cy, () => this.on.moved());
     this.icons = container.appendChild(Object.assign(document.createElement("div"), { className: "icons" }));
     this.cy.on("render", () => this.mark());
     this.cy.on("tap", "node.task", (e) => {
       const n = e.target as NodeSingular;
+      if (this.on.pressed()) return;
       if (this.input) return this.input.blur();
       if (performance.now() - this.closedAt < 400) return;
       const from = this.source;
       if (!from) return (e.originalEvent as MouseEvent | undefined)?.shiftKey ? this.hold(n) : this.on.open(n.id());
       const how = this.how;
       this.drop();
+      // Out of an artifact, it hangs that on the task; one meant for an artifact is not for a task.
+      if (from.hasClass("artifact")) return this.on.attach(from.id(), n.id());
+      if (how === "join") return;
       // Dropped on another node, the line joins the two — ⇧-click's, or the wheel's + (a fork only makes a new task).
       if (how !== "fork" && from.id() !== n.id()) this.on.link(from.id(), n.id());
     });
     this.cy.on("tap", (e) => {
       if (e.target !== this.cy) return;
+      if (this.on.pressed()) return;
       if (this.input) return this.input.blur();
       // The click that closed a name field is only that.
       if (performance.now() - this.closedAt < 400) return;
       const from = this.source;
       const how = this.how;
       this.drop();
+      // A line between a task and an artifact makes no new task.
+      if (how === "join" || from?.hasClass("artifact")) return;
       this.prompt(e.position, from ?? undefined, how);
     });
     this.cy.on("mousemove", (e) => {
@@ -242,8 +289,28 @@ export class Graph {
       this.on.menu(n.id());
     });
     this.cy.on("cxttap", (e) => {
-      if (e.target === this.cy) this.drop();
+      if (e.target !== this.cy) return;
+      this.drop();
+      this.input?.blur();
+      this.on.space({ ...e.position });
     });
+    this.cy.on("tap", "node.artifact", (e) => {
+      if (this.on.pressed()) return;
+      if (this.input) return this.input.blur();
+      const from = this.source;
+      const how = this.how;
+      if (!from && (e.originalEvent as MouseEvent | undefined)?.shiftKey) return this.join(e.target.id());
+      this.drop();
+      // A line dropped on it, out of a task, hangs it there.
+      if (!from) this.on.artifact(e.target.id());
+      else if (how !== "fork" && from.hasClass("task")) this.on.attach(e.target.id(), from.id());
+    });
+    this.cy.on("cxttap", "node.artifact", (e) => {
+      this.drop();
+      this.on.artifactMenu(e.target.id());
+    });
+    this.cy.on("mouseover", "node.artifact", (e) => this.on.over(e.target.id()));
+    this.cy.on("mouseout", "node.artifact", () => this.on.over(null));
     this.cy.on("dragfree", "node", () => this.on.moved());
     this.cy.on("mouseover", "node.task", (e) => {
       e.target.addClass("hover");
@@ -302,7 +369,7 @@ export class Graph {
         n.toggleClass("done", t.done);
       }
       this.cy.nodes(".task").filter((n) => !ids.has(n.id())).remove();
-      this.cy.edges(":not(.draft)").remove();
+      this.cy.edges(":not(.draft):not(.art)").remove();
       for (const [source, target] of edges) {
         const parent = doc.tasks.find((t) => t.id === source);
         this.cy.add({ group: "edges", data: { id: `${source}>${target}`, source, target, color: parent ? ring(parent).color : css("--node") || NO_SESSION } });
@@ -387,7 +454,7 @@ export class Graph {
   /** Points taken by every task node but these. */
   occupied(skip: Set<string>): Point[] {
     return this.cy
-      .nodes(".task")
+      .nodes(".task, .artifact")
       .filter((n) => !skip.has(n.id()))
       .map((n) => ({ ...(n as NodeSingular).position() }));
   }
@@ -402,9 +469,48 @@ export class Graph {
     await play(n as NodeSingular, { position: to, duration: 380, easing: "ease-out-cubic" });
   }
 
+  /** A task an agent added comes in, out of the one it follows (src/arrive.ts); answers with where it is headed. */
+  arrive(id: string, by?: string): Point {
+    return this.arrivals.add(id, by);
+  }
+
+  /** An artifact given another shape or colour. */
+  reshape(a: { id: string; shape: string; color: string }): void {
+    const s = SOLIDS[a.shape] ?? SOLIDS.circle;
+    this.cy.getElementById(`a:${a.id}`).data({ w: s.w, h: s.h, solid: a.shape in SOLIDS ? a.shape : "circle", color: a.color });
+  }
+
+  /** An artifact's shape put on the graph; `grow`: it opens there out of a dot. */
+  shape(a: { id: string; shape: string; color: string }, at: Point, grow = false): void {
+    const s = SOLIDS[a.shape] ?? SOLIDS.circle;
+    const n = this.cy.add({ group: "nodes", data: { id: `a:${a.id}`, w: s.w, h: s.h, solid: a.shape in SOLIDS ? a.shape : "circle", color: a.color }, position: { ...at }, classes: grow ? "artifact folded" : "artifact" });
+    if (grow) setTimeout(() => n.removeClass("folded"), 30);
+  }
+
+  /** One node by itself, the rest stepped back; null: all as they were. */
+  only(node: string | null): void {
+    this.note(null);
+    this.cy.batch(() => {
+      this.cy.elements(".dim").removeClass("dim");
+      if (node) this.cy.elements().not(this.cy.getElementById(node)).addClass("dim");
+    });
+  }
+
+  /** A new task named right here. */
+  writeAt(at: Point): void {
+    this.prompt(at);
+  }
+
+  /** A node given an agent says so. */
+  greet(id: string): void {
+    const n = this.cy.getElementById(id);
+    if (n.nonempty()) pulse(n as NodeSingular);
+  }
+
   /** Folded: every node shrunk to a checkbox. */
   fold(on: boolean): void {
     this.drop();
+    this.arrivals.finish();
     this.cy.nodes(".task").toggleClass("folded", on);
   }
 
@@ -424,14 +530,20 @@ export class Graph {
     if (n.nonempty()) this.hold(n as NodeSingular, how);
   }
 
+  /** A line out of a task or an artifact, to be dropped on one of the other kind: the two are connected, and nothing more. */
+  join(id: string): void {
+    const n = this.cy.getElementById(id);
+    if (n.nonempty()) this.hold(n as NodeSingular, "join");
+  }
+
   /** A line out of this node, its loose end on the pointer, until the next click. */
-  private hold(from: NodeSingular, how?: How): void {
+  private hold(from: NodeSingular, how?: How | "join"): void {
     this.drop();
     this.source = from;
     this.how = how;
     from.addClass("source");
     this.cy.add({ group: "nodes", data: { id: "aim" }, position: { ...from.position() }, classes: "aim" });
-    this.cy.add({ group: "edges", data: { id: "aim-edge", source: from.id(), target: "aim", color: from.data("color") }, classes: "aim" });
+    this.cy.add({ group: "edges", data: { id: "aim-edge", source: from.id(), target: "aim", color: from.hasClass("artifact") ? css("--node") : from.data("color") }, classes: "aim" });
   }
 
   /** From the menu: the task's name in a field over its box; Enter keeps it, Escape drops it. */

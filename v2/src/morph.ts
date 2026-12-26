@@ -214,6 +214,7 @@ export async function openGraph(
   freeMesh(root, cy);
   return () => {
     tasks.removeStyle("transition-duration");
+    cy.edges().removeStyle("opacity");
     root.classList.remove("still");
   };
 }
