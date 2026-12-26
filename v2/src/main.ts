@@ -11,6 +11,7 @@ import { SHAPES, TINTS, tint, tinted } from "./invaders";
 import { mountUpdates } from "./update";
 import { mountGuide } from "./guide";
 import { connect } from "./connect";
+import { Artifacts } from "./artifacts";
 
 /** The emojis agents are told apart by, and the small marks a fork adds to its parent's. */
 const FACES = [..."😀😎🤓🥳😇🤠😴🤔😜🥸😤🤯🥶😈🤖👻👽🤡😺🙃😬🤩😷🤑🧐😵🤗🥹😏🫡"];
@@ -183,12 +184,15 @@ async function start() {
   /** Rings only (a session's context moved): nothing is written, nothing re-made. */
   const recolor = (): void => {
     sticky.recolor(doc);
-    if (mode === "graph") graph.sync(doc, edges(doc.tasks, links), (t) => layout[key(t.text)], ring);
+    if (mode !== "graph") return;
+    graph.sync(doc, edges(doc.tasks, links), (t) => layout[key(t.text)], ring);
+    artifacts.sync();
   };
 
   const remember = (): void => {
     layout = { ...layout, ...graph.positions() };
     store.saveGraph(layout, links, sessions);
+    artifacts.remember();
   };
 
   const place = (text: string, at?: Point): void => {
@@ -246,10 +250,12 @@ async function start() {
       if (!t) return;
       const k = key(t.text);
       const s = sessions[k];
-      const opts = { has: !!s, done: t.done, current: sessionOf(s) };
+      const opts = { has: !!s, done: t.done, current: sessionOf(s), artifacts: mode === "graph" && artifacts.any() };
       // The same menu on the graph and on the sticky: macOS's own, with the sessions to plug into under Plug in.
       const pick = await store.menu(opts);
       if (!pick) return;
+      if (pick.action === "artifact") return void artifacts.request(id);
+      if (pick.action === "connect") return graph.join(id);
       if (pick.action === "toggle") return actions.toggle(id);
       if (pick.action === "delete") return actions.rename(id, "");
       if (pick.action === "rename") {
@@ -299,6 +305,10 @@ async function start() {
     sessions[ck] = taken ? { forkOf: s.id } : { id: s.id };
   };
 
+  /** A task by the name an agent gives it. */
+  const called = (name: string) => doc.tasks.find((x) => key(x.text) === key(name));
+  const missing = (name: string): string => `No task "${name}" in this project; use a task's exact text from list_tasks.`;
+
   const actions = {
     toggle(id: string) {
       const t = doc.tasks.find((x) => x.id === id);
@@ -346,6 +356,37 @@ async function start() {
       commit();
       guide.did(how === "fork" ? "fork" : "followup");
     },
+    /** A task an agent adds, growing out of the one it follows, and on its session unless given another; what was wrong, when it cannot be. */
+    adopt(text: string, after?: string, session?: string): string | undefined {
+      const parent = after ? called(after) : undefined;
+      if (called(text)) return `"${text}" is already a task in this project.`;
+      if (after && !parent) return missing(after);
+      const k = key(text);
+      const id = newId();
+      doc.tasks.push({ id, text, done: false });
+      if (parent) links.push([key(parent.text), k]);
+      const s = session ? { id: session } : parent && sessions[key(parent.text)];
+      if (s) sessions[k] = { ...s };
+      commit();
+      // Not laid out as a graph yet, it is given its place when it is.
+      if (mode === "graph") layout[k] = graph.arrive(id, parent?.id);
+      resession();
+    },
+    /** A session an agent gives a task: in place of none, or of one it only shares with the task it follows. */
+    attach(name: string, session: string): string | undefined {
+      const t = called(name);
+      if (!t) return missing(name);
+      const k = key(t.text);
+      const own = sessions[k];
+      if (own && "id" in own) {
+        if (own.id === session) return;
+        const shared = links.some(([a, b]) => b === k && (sessions[a] as { id?: string } | undefined)?.id === own.id);
+        if (!shared) return `"${name}" already has a session of its own (${own.id}).`;
+      }
+      sessions[k] = { id: session };
+      resession();
+      if (mode === "graph") graph.greet(t.id);
+    },
     /** The list in a new order, as dragged on the sticky. */
     reorder(ids: string[]) {
       const at = new Map(ids.map((id, i) => [id, i]));
@@ -375,6 +416,7 @@ async function start() {
         if (!doc.tasks.some((x) => key(x.text) === was)) {
           links = links.filter(([a, b]) => a !== was && b !== was);
           delete sessions[was];
+          artifacts.retask(was);
         }
       } else {
         const now = key(text);
@@ -390,6 +432,7 @@ async function start() {
           }
         }
         t.text = text;
+        if (was !== now) artifacts.retask(was, now);
       }
       store.saveGraph(layout, links, sessions);
       commit();
@@ -409,11 +452,45 @@ async function start() {
     spawn: actions.spawn,
     link: actions.link,
     moved: remember,
+    pressed: () => artifacts.pressed(),
+    artifact: (node) => artifacts.click(node),
+    artifactMenu: (node) => void artifacts.menu(node),
+    attach: (node, id) => artifacts.attach(node, id),
+    over: (node) => artifacts.hover(node),
+    async space(at) {
+      const pick = await window.v2?.artifacts?.spaceMenu();
+      if (pick === "task") graph.writeAt(at);
+      if (pick === "artifact") void artifacts.create(at);
+    },
+  });
+  const artifacts: Artifacts = new Artifacts({
+    graph,
+    root,
+    ready: () => mode === "graph" && !busy,
+    task,
+    named: (k) => doc.tasks.find((t) => key(t.text) === k),
+    session: (k) => sessions[k],
+    give(k, session) {
+      sessions[k] = session;
+      resession();
+    },
+    connected,
+    working: (id) => states.get(id) === "working",
+    color: (t) => ring(t).color,
   });
   if (import.meta.env.DEV) (window as unknown as { __cy: unknown }).__cy = graph.cy;
   const sticky = new Sticky(root, actions);
   window.v2?.folder?.().then((dir) => sticky.setFolder(dir));
   window.v2?.onFolder?.((dir) => sticky.setFolder(dir));
+  window.v2?.onAgent?.((id, change) => {
+    // Not in the middle of a morph, which has already worked out where everything goes.
+    const make = (): void => {
+      if (busy) return void setTimeout(make, 100);
+      const wrong = "task" in change ? actions.attach(change.task, change.session) : actions.adopt(change.text, change.after, change.session);
+      window.v2?.agentDone?.(id, wrong);
+    };
+    make();
+  });
   window.v2?.onTitle?.((title) => actions.retitle(title));
   sticky.folder.addEventListener("click", async () => {
     const dir = await window.v2?.pickFolder?.();
@@ -474,6 +551,7 @@ async function start() {
       remember();
     } else {
       remember();
+      graph.cy.remove("node.artifact");
       mode = "sticky";
       sticky.render(doc, edges(doc.tasks, links), dotRing);
       // One motion back: the tasks fly into the card while the window closes onto it.
@@ -484,6 +562,7 @@ async function start() {
       root.classList.remove("wide");
     }
     busy = false;
+    artifacts.sync();
   };
 
   window.v2?.onMode?.(go);
@@ -505,6 +584,7 @@ async function start() {
       remember();
     }
     busy = false;
+    artifacts.sync();
   });
   // The tab strip: every open sticky, as the main process lists them; alone in a browser, just this one.
   sticky.setTabs([{ ws: "", title: doc.title || "project" }], "");

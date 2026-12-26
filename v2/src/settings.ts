@@ -57,6 +57,25 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   return e;
 };
 
+/** Bedrock's tools in Claude Code: a button that puts them there, or takes them out. */
+async function tools(): Promise<HTMLElement> {
+  const b = el("button", "press");
+  let on = false;
+  const read = async (): Promise<void> => {
+    on = !!(await window.v2?.mcp?.());
+    b.textContent = on ? "Disconnect" : "Connect";
+  };
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    const wrong = await window.v2?.mcpSet?.(!on);
+    await read();
+    if (wrong) b.textContent = wrong;
+    b.disabled = false;
+  });
+  await read();
+  return b;
+}
+
 /** The settings window: a live preview, then a few groups of rows. */
 export async function settingsPage(root: HTMLElement): Promise<void> {
   document.title = "Settings";
@@ -170,6 +189,7 @@ export async function settingsPage(root: HTMLElement): Promise<void> {
   const ground = group("Background");
   row(ground, "Pattern", choice("pattern", [["mesh", "Grid"], ["dots", "Dots"], ["ruled", "Lines"], ["none", "None"]]));
   row(ground, "Colour", colours("bg", PAPER));
+  if (window.v2?.mcp) row(group("Claude Code"), "Tasks from any chat", await tools());
   root.replaceChildren(page);
   drawPreview(preview, now);
 }

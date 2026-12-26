@@ -1,5 +1,5 @@
 /** What a step waits for: something done on the graph (main.ts tells the guide). */
-export type Did = "add" | "done" | "open" | "followup" | "fork" | "project";
+export type Did = "add" | "done" | "open" | "followup" | "fork" | "connect" | "project";
 
 /** The steps, in order: what to do, said as how to do it. */
 const STEPS: { did: Did; text: string }[] = [
@@ -8,6 +8,7 @@ const STEPS: { did: Did; text: string }[] = [
   { did: "done", text: "Right-click the task and choose Mark done" },
   { did: "followup", text: "Right-click a task, choose New task, then click an empty spot" },
   { did: "fork", text: "Right-click a task, choose Fork, then click an empty spot" },
+  { did: "connect", text: "Let any Claude Code chat add tasks to Bedrock" },
   { did: "project", text: "Click + at the top to start a project of your own" },
 ];
 const TICK = `<svg viewBox="0 0 13 13" aria-hidden="true"><rect x="0.7" y="0.7" width="11.6" height="11.6"/><path d="M3 6.6l2.4 2.4 4.8-5.4"/></svg>`;
@@ -24,7 +25,32 @@ export function mountGuide(root: HTMLElement): { did(what: Did): void } {
   let box: HTMLElement | null = null;
   /** A move under way: the next is played once it is done. */
   let moving: Promise<void> = Promise.resolve();
+  /** The step was put off, not done: it goes without its tick. */
+  let later = false;
 
+  /** The one step done with a button: Bedrock's tools given to Claude Code (electron/main.cjs: register), or left for later. */
+  const offer = (text: HTMLElement): HTMLElement => {
+    const line = document.createElement("div");
+    line.className = "guide-line";
+    const yes = Object.assign(document.createElement("button"), { className: "connect-btn solid", textContent: "Connect" });
+    const no = Object.assign(document.createElement("button"), { className: "connect-btn", textContent: "Later" });
+    yes.addEventListener("click", async () => {
+      yes.disabled = no.disabled = true;
+      yes.textContent = "Connecting…";
+      const wrong = await bridge?.mcpSet?.(true);
+      if (!wrong) return did("connect");
+      yes.disabled = no.disabled = false;
+      yes.textContent = "Try again";
+      text.firstChild!.textContent = wrong;
+    });
+    no.addEventListener("click", () => {
+      later = true;
+      did("connect");
+    });
+    line.append(yes, no);
+    void bridge?.mcp?.().then((on) => on && did("connect"));
+    return line;
+  };
   const make = (i: number): HTMLElement => {
     const b = document.createElement("div");
     b.className = "guide";
@@ -36,6 +62,7 @@ export function mountGuide(root: HTMLElement): { did(what: Did): void } {
     close.textContent = "×";
     close.title = "Skip the rest";
     close.addEventListener("click", () => void bridge?.setupStep?.(null));
+    if (STEPS[i].did === "connect") text.append(offer(text));
     b.append(text, close);
     return b;
   };
@@ -47,12 +74,13 @@ export function mountGuide(root: HTMLElement): { did(what: Did): void } {
       const old = box;
       box = null;
       if (old) {
-        if (ticked) {
+        if (ticked && !later) {
           old.classList.add("done");
           await sleep(650);
         }
         await old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: "ease-in", fill: "forwards" }).finished;
         old.remove();
+        later = false;
       }
       glow();
       if (to == null || to >= STEPS.length) return;

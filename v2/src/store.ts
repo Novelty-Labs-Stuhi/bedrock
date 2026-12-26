@@ -1,5 +1,6 @@
 // Electron writes ~/Documents/bedrock-v2/sticky.md; a plain browser falls back to localStorage.
 import type { Settings } from "./settings";
+import type { ArtifactBridge } from "./artifacts";
 import type { Listed } from "./picker";
 import { SEED, SEED_LINKS, key, parse, serialize, type Doc, type Layout, type Links, type Sessions } from "./model";
 
@@ -9,7 +10,7 @@ type Bridge = {
   saveLayout(text: string): Promise<void>;
   open?(how: Open): Promise<void>;
   hint?(how: { to: string; from: string; about: string }): Promise<"typed" | "sent" | null>;
-  menu?(opts: { has: boolean; done: boolean; current?: string; plug?: boolean }): Promise<Choice | null>;
+  menu?(opts: { has: boolean; done: boolean; current?: string; plug?: boolean; artifacts?: boolean }): Promise<Choice | null>;
   settings?(): Promise<Settings>;
   setSettings?(s: Settings): Promise<void>;
   onSettings?(fn: (s: Settings) => void): void;
@@ -17,6 +18,10 @@ type Bridge = {
   pickFolder?(): Promise<string | null>;
   chooseFolder?(): Promise<string | null>;
   onFolder?(fn: (dir: string | null) => void): void;
+  /** An agent's change (electron/mcp.cjs): a task to add, or a session for one; answered with what was wrong, or nothing. */
+  onAgent?(fn: (id: number, change: AgentChange) => void): void;
+  agentDone?(id: number, error?: string): Promise<void>;
+  artifacts?: ArtifactBridge;
   rename?(ws: string, title: string): Promise<void>;
   onTitle?(fn: (title: string) => void): void;
   tabMenu?(ws: string): Promise<"rename" | null>;
@@ -36,6 +41,9 @@ type Bridge = {
   setupStep?(step: number | null): Promise<void>;
   onSetupStep?(fn: (step: number | null) => void): void;
   setupRun?(what: "install" | "signin"): Promise<void>;
+  /** Whether every Claude Code chat on this Mac has Bedrock's tools; and the switch, which answers with what went wrong, or null. */
+  mcp?(): Promise<boolean>;
+  mcpSet?(on: boolean): Promise<string | null>;
   preflight?(): Promise<Preflight>;
   copy?(text: string): Promise<void>;
   updateStatus?(): Promise<Update | null>;
@@ -58,6 +66,8 @@ type Bridge = {
   grow?(): Promise<void>;
   shrink?(w: number, h: number): Promise<void>;
 };
+
+export type AgentChange = { text: string; after?: string; session?: string } | { task: string; session: string };
 
 /** What a session's agent is doing, as Claude Code says: at work, between turns, or not running; null when it does not say. */
 export type State = "working" | "idle" | "closed" | null;
@@ -83,7 +93,7 @@ declare global {
 
 /** How to open a task's terminal: resume `id`, fork `fork` into `id`, or start `id` empty. */
 export type Open = { id: string; fork?: string; near?: string };
-export type Choice = { action: "task" | "fork" | "toggle" | "detach" | "rename" | "delete" } | { action: "plug"; id: string };
+export type Choice = { action: "task" | "artifact" | "connect" | "fork" | "toggle" | "detach" | "rename" | "delete" } | { action: "plug"; id: string };
 
 export type Store = {
   load(): Promise<{ doc: Doc; layout: Layout; links: Links; sessions: Sessions }>;
@@ -93,7 +103,7 @@ export type Store = {
   contexts(ids: string[]): Promise<Record<string, number | null>>;
   onContext(fn: (id: string, tokens: number | null, live: boolean) => void): void;
   open(how: Open): void;
-  menu(opts: { has: boolean; done: boolean; current?: string; plug?: boolean }): Promise<Choice | null>;
+  menu(opts: { has: boolean; done: boolean; current?: string; plug?: boolean; artifacts?: boolean }): Promise<Choice | null>;
 };
 
 /** graph.json is `{ positions, links, sessions }`; older ones were the positions alone. */

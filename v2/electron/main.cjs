@@ -5,6 +5,8 @@ const { execFile } = require("node:child_process");
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const os = require("node:os");
+const { serveMcp } = require("./mcp.cjs");
+const { artifacts, chatter } = require("./artifacts.cjs");
 
 const ROOT = process.env.BEDROCK_V2_ROOT || path.join(os.homedir(), "Documents", "bedrock-v2");
 const NOTES = path.join(ROOT, ".notes");
@@ -202,9 +204,9 @@ const alive = (pid) => {
     return err.code === "EPERM";
   }
 };
-/** The state of every session a live claude holds. */
-async function agentStates() {
-  const out = new Map();
+/** What every live claude says of itself: `{ sessionId, pid, status, kind, jobId, cwd }`. */
+async function liveClaudes() {
+  const out = [];
   for (const f of await fs.readdir(RUNNING).catch(() => [])) {
     if (!f.endsWith(".json")) continue;
     let d;
@@ -213,7 +215,14 @@ async function agentStates() {
     } catch {
       continue; // being written
     }
-    if (!d?.sessionId || !Number.isInteger(d.pid) || !alive(d.pid)) continue;
+    if (d?.sessionId && Number.isInteger(d.pid) && alive(d.pid)) out.push(d);
+  }
+  return out;
+}
+/** The state of every session a live claude holds. */
+async function agentStates() {
+  const out = new Map();
+  for (const d of await liveClaudes()) {
     const state = d.status === "busy" ? "working" : typeof d.status === "string" ? "idle" : null;
     // Two processes on one session (it should not happen): at work if either is.
     if (out.get(d.sessionId) !== "working") out.set(d.sessionId, state);
@@ -312,19 +321,29 @@ const ownSession = (line) => {
   };
   return after("--session-id") || after("--resume", "-r");
 };
-/** The terminal a session is already running in: the claude process that runs that session. */
-const ttyOf = (id) =>
+/**
+ * The terminal a session is already on screen in: the claude that says it holds it, else the
+ * one whose command line names it. One running in the background is in none, unless somebody
+ * attached to it.
+ */
+const ttyOf = (id, live) =>
   new Promise((resolve) =>
-    execFile("ps", ["-A", "-o", "tty=,command="], (err, out) => {
-      const line = err ? null : out.split("\n").find((l) => /\bclaude\b/.test(l) && ownSession(l) === id);
-      const tty = line?.trim().split(/\s+/)[0];
-      resolve(tty && tty !== "??" ? `/dev/${tty}` : null);
+    execFile("ps", ["-A", "-o", "pid=,tty=,command="], (err, out) => {
+      const rows = err ? [] : out.split("\n").flatMap((l) => (/^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(l) ? [/^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(l).slice(1)] : []));
+      const named = (test) => rows.find(([, tty, line]) => tty !== "??" && /\bclaude\b/.test(line) && test(line));
+      const row =
+        live?.kind === "bg"
+          ? named((line) => line.trim().split(/\s+/).slice(-2).join(" ") === `attach ${live.jobId}`)
+          : rows.find(([pid, tty]) => live && Number(pid) === live.pid && tty !== "??") || named((line) => ownSession(line) === id);
+      resolve(row ? `/dev/${row[1]}` : null);
     }),
   );
+const liveOf = async (id) => (await liveClaudes()).find((d) => d.sessionId === id);
 
 ipcMain.handle("v2-open", async (e, how) => {
   // Already running: its tab is brought forward rather than a second claude started on it.
-  const tty = await ttyOf(how.id);
+  const live = await liveOf(how.id);
+  const tty = await ttyOf(how.id, live);
   if (tty) {
     await osa(`tell application "Terminal"
   repeat with w in windows
@@ -342,6 +361,14 @@ ipcMain.handle("v2-open", async (e, how) => {
 end tell`);
     return;
   }
+  // At work in the background: a terminal is opened onto it, and it goes on as it was.
+  if (live?.kind === "bg" && /^[0-9a-f]{8}$/.test(live.jobId ?? "")) {
+    await osa(`tell application "Terminal"
+  activate
+  do script ${as(`cd ${sh(live.cwd || os.homedir())} && claude attach ${live.jobId}`)}
+end tell`);
+    return;
+  }
   const from = how.fork || how.id;
   const file = await sessionFile(from);
   // A session that exists resumes where it ran; a new one starts in the sticky's folder, else
@@ -349,11 +376,13 @@ end tell`);
   const folder = file ? null : await homeOf(wsOf(e));
   const nearFile = !file && !folder && how.near ? await sessionFile(how.near) : null;
   const cwd = (file && (await headOf(file)).cwd) || folder || (nearFile && (await headOf(nearFile)).cwd) || os.homedir();
+  // The chat is given Bedrock's tools, whatever else Claude Code is set up with.
+  const run = mcpReady ? `claude --mcp-config ${sh(MCP)}` : "claude";
   const claude = how.fork
-    ? `claude --resume ${sh(how.fork)} --fork-session --session-id ${sh(how.id)}`
+    ? `${run} --resume ${sh(how.fork)} --fork-session --session-id ${sh(how.id)}`
     : file
-      ? `claude --resume ${sh(how.id)}`
-      : `claude --session-id ${sh(how.id)}`;
+      ? `${run} --resume ${sh(how.id)}`
+      : `${run} --session-id ${sh(how.id)}`;
   await osa(`tell application "Terminal"
   activate
   do script ${as(`cd ${sh(cwd)} && ${claude}`)}
@@ -371,7 +400,10 @@ ipcMain.handle("v2-hint", async (_e, { to, from, about }) => {
   if (!mine || !theirs || to === from) return null;
   const name = String(about).replace(/\s+/g, " ").trim();
   const note = `For later, about the task "${name}": its Claude session is ${from}, transcript at ${theirs}. Just remember this and do not look into it now; read that transcript only when you need its context.`;
-  const tty = await ttyOf(to);
+  const live = await liveOf(to);
+  // In the background it is left to its work: a second claude on its session would cross it.
+  if (live?.kind === "bg") return null;
+  const tty = await ttyOf(to, live);
   if (tty) {
     const done = await osa(`tell application "Terminal"
   repeat with w in windows
@@ -502,6 +534,8 @@ ipcMain.handle("v2-menu", async (e, opts) => {
       : [{ label: "No sessions yet", enabled: false }];
     const menu = Menu.buildFromTemplate(opts.plug ? plug : [
       { label: "New task", click: pick({ action: "task" }) },
+      { label: "Create artifact…", click: pick({ action: "artifact" }) },
+      { label: "Connect to artifact…", enabled: !!opts.artifacts, click: pick({ action: "connect" }) },
       { label: "Fork", enabled: !!opts.has, click: pick({ action: "fork" }) },
       { label: "Plug in", submenu: plug },
       { label: "New session", enabled: !!opts.has, click: pick({ action: "detach" }) },
@@ -779,7 +813,8 @@ ipcMain.handle("v2-create", (_e, name, folder) => create(name, folder));
 ipcMain.handle("v2-remove", async (_e, ws) => {
   if (!(await workspaces()).some((w) => w.ws === ws)) return;
   if (open.has(ws)) closeSticky(ws);
-  for (const file of [stickyFile(ws), graphFile(ws)]) await desktop.trashItem(file).catch(() => {});
+  kept.forget(ws);
+  for (const file of [stickyFile(ws), graphFile(ws), kept.fileOf(ws)]) await desktop.trashItem(file).catch(() => {});
   if (open.size) tabs();
 });
 
@@ -1209,6 +1244,222 @@ async function create(name, folder) {
   show(ws);
 }
 
+// Agents in Bedrock (electron/mcp.cjs). The file is a Claude Code MCP config, port and token in
+// it, both kept from one launch to the next so a session set up with it goes on working.
+const MCP = path.join(NOTES, "mcp.json");
+let mcpReady = false;
+const keyOf = (text) => text.trim().toLowerCase();
+/** A closed project's graph file, whichever way it was written (src/store.ts: graphFile). */
+async function graphOf(ws) {
+  const o = JSON.parse((await read(graphFile(ws))) || "{}");
+  return "positions" in o ? { positions: o.positions ?? {}, links: o.links ?? [], sessions: o.sessions ?? {} } : { positions: o, links: [], sessions: {} };
+}
+const TASK_LINE = /^\s*[-*]\s+\[( |x|X)\]\s?(.*\S)\s*$/;
+const tasksIn = (text) => (text || "").split("\n").flatMap((l) => (TASK_LINE.exec(l) ? [{ text: TASK_LINE.exec(l)[2].trim(), done: TASK_LINE.exec(l)[1] !== " " }] : []));
+
+/** An open project's page makes an agent's change itself: what it holds is what gets saved. */
+const asked = new Map();
+let askedSeq = 0;
+function askPage(st, change) {
+  return new Promise((resolve, reject) => {
+    const id = ++askedSeq;
+    const timer = setTimeout(() => {
+      asked.delete(id);
+      reject(new Error("Bedrock did not answer in time; call list_tasks to see whether it was done before trying again."));
+    }, 8000);
+    asked.set(id, (error) => {
+      clearTimeout(timer);
+      asked.delete(id);
+      if (error) reject(new Error(error));
+      else resolve();
+    });
+    st.view.webContents.send("v2-agent", id, change);
+  });
+}
+ipcMain.handle("v2-agent-done", (_e, id, error) => asked.get(id)?.(error));
+
+/** A project not open: changed in its files, by the same rules as the page's (src/main.ts: adopt, attach). */
+async function changeFiles(ws, { text, after, session, task }) {
+  const md = (await read(stickyFile(ws))) || "";
+  const names = new Set(tasksIn(md).map((t) => keyOf(t.text)));
+  const missing = (name) => new Error(`No task "${name}" in this project; use a task's exact text from list_tasks.`);
+  const g = await graphOf(ws);
+  if (task) {
+    const k = keyOf(task);
+    if (!names.has(k)) throw missing(task);
+    const own = g.sessions[k];
+    const shared = own && "id" in own && g.links.some(([a, b]) => b === k && g.sessions[a]?.id === own.id);
+    if (own && "id" in own && own.id !== session && !shared) throw new Error(`"${task}" already has a session of its own (${own.id}).`);
+    if (own?.id === session) return;
+    g.sessions[k] = { id: session };
+    return write(graphFile(ws), JSON.stringify(g, null, 2));
+  }
+  const [k, pk] = [keyOf(text), after ? keyOf(after) : null];
+  if (names.has(k)) throw new Error(`"${text}" is already a task in this project.`);
+  if (pk && !names.has(pk)) throw missing(after);
+  if (pk) g.links.push([pk, k]);
+  const s = session ? { id: session } : pk && g.sessions[pk];
+  if (s) g.sessions[k] = { ...s };
+  if (pk || s) await write(graphFile(ws), JSON.stringify(g, null, 2));
+  await write(stickyFile(ws), `${md.trimEnd()}\n${tasksIn(md).length ? "" : "\n"}- [ ] ${text}\n`);
+}
+
+// One plain line: a line break would end the task, and [[…]] is the old way of writing a link.
+const plain = (v) => (typeof v === "string" ? v.replace(/\[\[|\]\]/g, "").replace(/\s+/g, " ").trim() : "");
+/** A session as an agent names it: its id, or the short one `claude --bg` prints, which is how the id begins. */
+const sessionId = async (v) => {
+  const id = plain(v).toLowerCase();
+  if (!id || UUID.test(`${id}.jsonl`)) return id || undefined;
+  if (!/^[0-9a-f]{8}$/.test(id)) throw new Error("`session` is not a Claude Code session id: give the full id, or the 8-character one `claude --bg` prints. A subagent's id cannot be attached.");
+  // Just started, a session may take a moment to say it is there.
+  for (let i = 0; i < 12; i++) {
+    const ids = new Set((await liveClaudes()).filter((d) => d.jobId === id || d.sessionId.startsWith(id)).map((d) => d.sessionId));
+    if (!ids.size)
+      for (const dir of await fs.readdir(PROJECTS).catch(() => []))
+        for (const f of await fs.readdir(path.join(PROJECTS, dir)).catch(() => [])) if (f.startsWith(id) && UUID.test(f)) ids.add(f.slice(0, -6));
+    if (ids.size === 1) return [...ids][0];
+    if (ids.size) throw new Error(`More than one session begins with ${id}; give the full id.`);
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  throw new Error(`No Claude session ${id} on this Mac.`);
+};
+// Artifacts (electron/artifacts.cjs): kept there, whichever page or agent changes them.
+const kept = artifacts({
+  notes: NOTES, read, write, ipcMain, Menu, desktop, wsOf,
+  win: () => shell,
+  tell: (ws, list) => {
+    const st = open.get(ws);
+    if (st && !st.view.webContents.isDestroyed()) st.view.webContents.send("v2-artifacts", list);
+  },
+  chat: chatter({ osa, sh, as, liveOf, ttyOf, sessionFile, headOf, homeOf, sessionId, config: () => (mcpReady ? MCP : null) }),
+});
+/** The project an agent names, by its file's name or its title. */
+async function projectOf(project) {
+  const all = await workspaces();
+  const named = all.filter((w) => keyOf(w.title) === keyOf(project));
+  const w = all.find((x) => x.ws === project) ?? (named.length === 1 ? named[0] : null);
+  if (!w) throw new Error(`No one project "${project}". The projects are: ${all.map((x) => x.ws).join(", ")}.`);
+  return w;
+}
+// One change at a time: an agent may ask for several at once.
+let changing = Promise.resolve();
+/** An agent's change made to the project it names; resolves to that project's title. */
+function change(project, what) {
+  const next = changing.then(async () => {
+    const w = await projectOf(project);
+    const st = open.get(w.ws);
+    if (st && !st.ready) throw new Error("Bedrock is still starting; try again in a moment.");
+    await (st ? askPage(st, what) : changeFiles(w.ws, what));
+    return w.title;
+  });
+  changing = next.catch(() => {});
+  return next;
+}
+const agentTools = {
+  async list_tasks() {
+    const out = [];
+    for (const { ws, title } of await stickies()) {
+      const tasks = tasksIn(await read(stickyFile(ws)));
+      const { links, sessions } = await graphOf(ws).catch(() => ({ links: [], sessions: {} }));
+      const name = new Map(tasks.map((t) => [keyOf(t.text), t.text]));
+      const held = {};
+      for (const [k, s] of Object.entries(sessions)) if (s.id && name.has(k)) (held[s.id] ??= []).push(name.get(k));
+      out.push({
+        project: ws,
+        title,
+        folder: await folderOf(ws),
+        todo: tasks.filter((t) => !t.done).map((t) => t.text),
+        done: tasks.filter((t) => t.done).map((t) => t.text),
+        links: links.filter(([a, b]) => name.has(a) && name.has(b)).map(([a, b]) => [name.get(a), name.get(b)]),
+        sessions: held,
+        artifacts: await kept.agents.list(ws),
+      });
+    }
+    return out;
+  },
+  async add_task(args) {
+    const [text, after, session] = [plain(args.text), plain(args.after) || undefined, await sessionId(args.session)];
+    if (!text) throw new Error("`text` is empty.");
+    if (text.length > 200) throw new Error("`text` is too long: a task is a short label, 200 characters at most.");
+    const project = await change(plain(args.project), { text, after, session });
+    return { added: text, project, after: after ?? null, session: session ?? (after ? "the same as the task it follows" : null) };
+  },
+  async attach_session(args) {
+    const [task, session] = [plain(args.task), await sessionId(args.session)];
+    if (!task || !session) throw new Error("`task` and `session` are both needed.");
+    return { attached: session, task, project: await change(plain(args.project), { task, session }) };
+  },
+  async add_artifact(args) {
+    const w = await projectOf(plain(args.project));
+    const task = plain(args.task);
+    if (task && !tasksIn(await read(stickyFile(w.ws))).some((t) => keyOf(t.text) === keyOf(task))) throw new Error(`No task "${task}" in this project; use a task's exact text from list_tasks.`);
+    return { ...(await kept.agents.add(w.ws, { ...args, task: task || undefined })), project: w.title };
+  },
+  async read_artifact(args) {
+    return kept.agents.read((await projectOf(plain(args.project))).ws, args.artifact);
+  },
+  async update_artifact(args) {
+    const w = await projectOf(plain(args.project));
+    return { ...(await kept.agents.update(w.ws, args.artifact, args)), project: w.title };
+  },
+};
+async function startMcp() {
+  let was = null;
+  try {
+    was = JSON.parse((await read(MCP)) || "null")?.mcpServers?.bedrock;
+  } catch {}
+  const token = /^Bearer (\S{32,})$/.exec(was?.headers?.Authorization ?? "")?.[1] ?? require("node:crypto").randomBytes(32).toString("base64url");
+  const kept = Number(/:(\d+)\/mcp$/.exec(was?.url ?? "")?.[1]) || 7437;
+  const port = await serveMcp({ port: kept, token, version: app.getVersion(), tools: agentTools });
+  const config = { mcpServers: { bedrock: { type: "http", url: `http://127.0.0.1:${port}/mcp`, headers: { Authorization: `Bearer ${token}` } } } };
+  // The token is this user's alone to read.
+  await fs.mkdir(NOTES, { recursive: true });
+  await fs.writeFile(MCP, JSON.stringify(config, null, 2), { mode: 0o600 });
+  await fs.chmod(MCP, 0o600);
+  mcpReady = true;
+  // Given another port this time: a Claude Code set up with the old one is moved along.
+  const reg = await registered();
+  if (reg && reg.url !== config.mcpServers.bedrock.url && reg.headers?.Authorization === `Bearer ${token}`) await register(true);
+}
+
+// Any chat on this Mac, not only those opened here: Bedrock's tools put in Claude Code's own
+// user-wide settings (Get started's Connect step, and Settings), by Claude Code itself.
+const CLAUDE_JSON = process.env.CLAUDE_CONFIG_DIR ? path.join(process.env.CLAUDE_CONFIG_DIR, ".claude.json") : path.join(os.homedir(), ".claude.json");
+async function registered() {
+  try {
+    return JSON.parse(await fs.readFile(CLAUDE_JSON, "utf8")).mcpServers?.bedrock ?? null;
+  } catch {
+    return null;
+  }
+}
+const mine = async () => JSON.parse(await fs.readFile(MCP, "utf8")).mcpServers.bedrock;
+async function isRegistered() {
+  const [is, want] = [await registered(), await mine().catch(() => null)];
+  return !!is && !!want && is.url === want.url && is.headers?.Authorization === want.headers.Authorization;
+}
+/** Puts Bedrock in Claude Code's settings, or takes it out; resolves to what went wrong, or null. */
+async function register(on) {
+  if (on && !mcpReady) return "Bedrock's tools are not running";
+  const at = await findClaude();
+  if (!at) return "Claude Code is not installed";
+  const was = await registered();
+  // Somebody else's server under the same name is theirs.
+  if (was && !/^http:\/\/127\.0\.0\.1:\d+\/mcp$/.test(was.url ?? "")) return "Claude Code already has another server named bedrock";
+  if (was) await viaShell(`${sh(at)} mcp remove --scope user bedrock`);
+  if (on) {
+    // Its key goes in by the input, not the command line, where any program could read it.
+    const entry = JSON.stringify(await mine());
+    await new Promise((resolve) => {
+      const child = execFile("/bin/zsh", ["-lc", `${sh(at)} mcp add-json --scope user bedrock -`], { timeout: 20000 }, () => resolve());
+      child.stdin.on("error", () => {});
+      child.stdin.end(entry);
+    });
+  }
+  return (await isRegistered()) === !!on ? null : "Claude Code did not take the change";
+}
+ipcMain.handle("v2-mcp", () => isRegistered());
+ipcMain.handle("v2-mcp-set", (_e, on) => register(!!on));
+
 // Settings: how every sticky is drawn, one file for them all.
 const SETTINGS = path.join(NOTES, "settings.json");
 const DEFAULTS = { look: "flat", bg: "#101113", node: "#e9e5da", shape: "round", name: "inside", pattern: "dots", icons: "block", tint: "off" };
@@ -1249,7 +1500,7 @@ function openSettings() {
   }
   settingsWin = new BrowserWindow({
     width: 400,
-    height: 790,
+    height: Math.min(942, screen.getPrimaryDisplay().workAreaSize.height - 40),
     useContentSize: true,
     title: "Settings",
     resizable: false,
@@ -1473,6 +1724,7 @@ app.whenReady().then(async () => {
   app.dock?.hide();
   createTray();
   startUpdates();
+  startMcp().catch((err) => console.warn("no agent tools:", err?.message ?? err));
   // Loaded now, so they are drawn the moment the window first folds.
   makeBubble();
   makeFilm();
