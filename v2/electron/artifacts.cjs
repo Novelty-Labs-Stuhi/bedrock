@@ -90,7 +90,7 @@ function artifacts({ notes, read, write, ipcMain, Menu, desktop, wsOf, win, tell
   };
 
   const clean = {
-    name: (v) => line(v, 120),
+    name: (v) => line(v, 500),
     text: (v) => String(v ?? "").slice(0, 200_000),
     link: (v) => {
       const l = linkOf(v);
@@ -100,6 +100,9 @@ function artifacts({ notes, read, write, ipcMain, Menu, desktop, wsOf, win, tell
     task: (v) => (v ? String(v).trim().toLowerCase() : null),
     also: (v) => (Array.isArray(v) ? [...new Set(v.map((t) => String(t).trim().toLowerCase()).filter(Boolean))] : []),
     prompt: (v) => line(v, 4000),
+    // Of one that was a task: whether it was done, and its chat.
+    was: (v) => (v ? { done: !!v.done } : null),
+    session: (v) => (typeof v?.id === "string" ? { id: v.id, ...(typeof v.from === "string" ? { from: v.from } : {}) } : typeof v?.forkOf === "string" ? { forkOf: v.forkOf } : null),
     pending: (v) => !!v,
     x: (v) => (Number.isFinite(v) ? Math.round(v) : undefined),
     y: (v) => (Number.isFinite(v) ? Math.round(v) : undefined),
@@ -129,6 +132,7 @@ function artifacts({ notes, read, write, ipcMain, Menu, desktop, wsOf, win, tell
     const i = list.findIndex((a) => a.id === id);
     if (i < 0) return;
     const [a] = list.splice(i, 1);
+    for (const x of list) if (x.also?.includes(`a:${id}`)) x.also = x.also.filter((k) => k !== `a:${id}`);
     await save(ws);
     if (!a.text) return;
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "bedrock-"));
@@ -204,18 +208,22 @@ function artifacts({ notes, read, write, ipcMain, Menu, desktop, wsOf, win, tell
     const set = (patch) => () => void put(ws, { id, ...patch }).then(async () => tell(ws, await all(ws)));
     const loose = (k) => set({ ...(a.task === k ? { task: null } : {}), also: (a.also ?? []).filter((x) => x !== k) });
     return menu([
-      ...(a.link ? [["Open Link", "link"]] : []),
-      ["Open Text", "text"],
-      ["Copy Content", "copy", !!(a.text || a.link)],
-      ...(a.link ? [["Copy Link", "copy-link"]] : []),
+      ...(a.link ? [["Open link", "link"]] : []),
+      ["Open text", "text"],
+      ["Copy content", "copy", !!(a.text || a.link)],
+      ...(a.link ? [["Copy link", "copy-link"]] : []),
       null,
-      ...(a.pending ? [["Send Prompt Again", "ask"]] : []),
-      ["Connect to Task…", "connect"],
+      ...(a.pending ? [["Send prompt again", "ask"]] : []),
+      ["New task", "task"],
+      ...(a.session ? [["Fork", "fork"], ["Open chat", "chat"]] : []),
+      ["Connect to task…", "connect"],
       ...(tasks.length ? [{ label: "Disconnect", submenu: tasks.map((t) => ({ label: t.text, click: loose(t.key) })) }] : []),
       { label: "Shape", submenu: SHAPES.map((shape) => ({ label: SHAPE_NAMES[shape], type: "checkbox", checked: shape === a.shape, icon: picture(nativeImage, shape, a.color), click: set({ shape }) })) },
       { label: "Colour", submenu: COLOURS.map((color, i) => ({ label: COLOUR_NAMES[i], type: "checkbox", checked: color === a.color, icon: picture(nativeImage, a.shape, color), click: set({ color }) })) },
       null,
-      [a.link ? "Edit Link…" : "Add Link…", "edit-link"],
+      [a.link ? "Edit link…" : "Add link…", "edit-link"],
+      // With something in it, it is more than the task it was.
+      ...(a.was ? [["Turn back into task", "back", !a.text && !a.link]] : []),
       ["Rename", "rename"],
       ["Delete", "delete"],
     ]);
@@ -231,6 +239,11 @@ function artifacts({ notes, read, write, ipcMain, Menu, desktop, wsOf, win, tell
     if (a) return a;
     if (named.length) throw new Error(`${named.length} artifacts are called "${which}"; give one's id: ${named.map((x) => x.id).join(", ")}.`);
     throw new Error(`No artifact "${which}" in this project. ${list.length ? `There are: ${list.map((x) => `${x.name || "(not made yet)"} [${x.id}]`).join(", ")}.` : "It has none."}`);
+  };
+  /** What one is connected to, besides its task: other tasks, and artifacts by name. */
+  const others = (list, a) => {
+    const names = (a.also ?? []).flatMap((k) => (/^a:[0-9a-f]{8}$/.test(k) ? (list.find((x) => `a:${x.id}` === k)?.name ?? []) : [k]));
+    return names.length ? { also_connected_to: names } : {};
   };
   const told = async (ws, a) => {
     tell(ws, await all(ws));
@@ -250,10 +263,11 @@ function artifacts({ notes, read, write, ipcMain, Menu, desktop, wsOf, win, tell
       return told(ws, await put(ws, { id: a.id, name, text, link }));
     },
     async read(ws, which) {
-      const { id, name, link, text, task, also, prompt, pending } = await find(ws, which);
-      return { id, name, link: link || null, text, task, ...(also?.length ? { also_connected_to: also } : {}), ...(pending ? { not_made_yet: true, prompt } : {}) };
+      const a = await find(ws, which);
+      const { id, name, link, text, task, prompt, pending } = a;
+      return { id, name, link: link || null, text, task, ...others(await all(ws), a), ...(pending ? { not_made_yet: true, prompt } : {}) };
     },
-    list: async (ws) => (await all(ws).catch(() => [])).map((a) => ({ id: a.id, name: a.name, ...(a.link ? { link: a.link } : {}), ...(a.task ? { task: a.task } : {}), ...(a.also?.length ? { also_connected_to: a.also } : {}), ...(a.pending ? { not_made_yet: true } : {}) })),
+    list: async (ws) => (await all(ws).catch(() => [])).map((a, _i, list) => ({ id: a.id, name: a.name, ...(a.link ? { link: a.link } : {}), ...(a.task ? { task: a.task } : {}), ...others(list, a), ...(a.pending ? { not_made_yet: true } : {}) })),
   };
   return { agents, fileOf, forget: (ws) => held.delete(ws) };
 }

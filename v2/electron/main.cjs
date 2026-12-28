@@ -541,6 +541,7 @@ ipcMain.handle("v2-menu", async (e, opts) => {
       { label: "New session", enabled: !!opts.has, click: pick({ action: "detach" }) },
       { type: "separator" },
       { label: opts.done ? "Mark not done" : "Mark done", click: pick({ action: "toggle" }) },
+      ...(opts.graph ? [{ label: "Turn into artifact", click: pick({ action: "solid" }) }] : []),
       { label: "Rename", click: pick({ action: "rename" }) },
       { label: "Delete", click: pick({ action: "delete" }) },
     ]);

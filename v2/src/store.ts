@@ -10,7 +10,7 @@ type Bridge = {
   saveLayout(text: string): Promise<void>;
   open?(how: Open): Promise<void>;
   hint?(how: { to: string; from: string; about: string }): Promise<"typed" | "sent" | null>;
-  menu?(opts: { has: boolean; done: boolean; current?: string; plug?: boolean; artifacts?: boolean }): Promise<Choice | null>;
+  menu?(opts: { has: boolean; done: boolean; current?: string; plug?: boolean; artifacts?: boolean; graph?: boolean }): Promise<Choice | null>;
   settings?(): Promise<Settings>;
   setSettings?(s: Settings): Promise<void>;
   onSettings?(fn: (s: Settings) => void): void;
@@ -93,7 +93,7 @@ declare global {
 
 /** How to open a task's terminal: resume `id`, fork `fork` into `id`, or start `id` empty. */
 export type Open = { id: string; fork?: string; near?: string };
-export type Choice = { action: "task" | "artifact" | "connect" | "fork" | "toggle" | "detach" | "rename" | "delete" } | { action: "plug"; id: string };
+export type Choice = { action: "task" | "artifact" | "connect" | "solid" | "fork" | "toggle" | "detach" | "rename" | "delete" } | { action: "plug"; id: string };
 
 export type Store = {
   load(): Promise<{ doc: Doc; layout: Layout; links: Links; sessions: Sessions }>;
@@ -103,7 +103,7 @@ export type Store = {
   contexts(ids: string[]): Promise<Record<string, number | null>>;
   onContext(fn: (id: string, tokens: number | null, live: boolean) => void): void;
   open(how: Open): void;
-  menu(opts: { has: boolean; done: boolean; current?: string; plug?: boolean; artifacts?: boolean }): Promise<Choice | null>;
+  menu(opts: { has: boolean; done: boolean; current?: string; plug?: boolean; artifacts?: boolean; graph?: boolean }): Promise<Choice | null>;
 };
 
 /** graph.json is `{ positions, links, sessions }`; older ones were the positions alone. */

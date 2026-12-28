@@ -606,9 +606,7 @@ ul.sorting .text { cursor: grabbing; }
 
 /* Artifacts: what is written beside a shape, straight on the graph, and the sheet one is read on. */
 .art-name, .art-write { position: absolute; left: 0; top: 0; z-index: 5; font: 600 12px/1.35 system-ui, -apple-system, "Helvetica Neue", sans-serif; }
-.art-name { color: var(--node); white-space: nowrap; pointer-events: none; }
-.look-smooth .art-name, .look-classic .art-name { color: var(--on-bg); }
-.art-name.wrong { color: #ff8068; }
+.art-name { color: #ff8068; white-space: pre; pointer-events: none; text-shadow: 0 0 2px var(--bg), 0 0 2px var(--bg), 0 0 4px var(--bg), 0 0 4px var(--bg); }
 .art-name[hidden] { display: none; }
 .art-write { width: 21em; }
 .art-head { font-size: 0.92em; font-weight: 700; }

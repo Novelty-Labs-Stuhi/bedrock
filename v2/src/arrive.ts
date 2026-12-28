@@ -30,6 +30,14 @@ const offLine = (p: Point, a: Point, b: Point): number => {
   return Math.hypot(p.x - a.x - dx * k, p.y - a.y - dy * k);
 };
 
+/** Where the name beside a node is, and about how big; none: it has no name there. */
+export function tagOf(n: NodeSingular, p: Point, left = n.hasClass("left")): (Point & { w: number; h: number }) | null {
+  const lines = ((n.data("tag") as string | undefined) || "").split("\n");
+  if (!lines[0]) return null;
+  const w = Math.max(...lines.map((l) => l.length)) * 6.8;
+  return { x: p.x + (left ? -1 : 1) * ((n.data("w") as number) / 2 + 8 + w / 2), y: p.y, w, h: lines.length * 15.6 };
+}
+
 const around = (all: Body[]) =>
   all.reduce(
     (o, b) => ({ x1: Math.min(o.x1, b.home.x - b.w / 2), x2: Math.max(o.x2, b.home.x + b.w / 2), y1: Math.min(o.y1, b.home.y - b.h / 2), y2: Math.max(o.y2, b.home.y + b.h / 2) }),
@@ -131,6 +139,7 @@ export class Arrivals {
   private place(id: string, me: Body, parent?: Body): Point {
     for (const k of [...this.kept.keys()]) if (k.split("|").includes(id)) this.kept.delete(k);
     const others = [...this.bodies.values()].filter((b) => b !== me);
+    const names = others.flatMap((b) => tagOf(b.n, b.home) ?? []);
     const lines = this.cy
       .edges()
       .toArray()
@@ -157,6 +166,11 @@ export class Arrivals {
           // Its own line should not run through somebody else's box.
           if (parent && b !== parent && offLine(b.home, from, p) < b.h / 2 + 4) cost += 70;
         }
+        // Nor on a name, nor its own name on somebody.
+        const own = tagOf(me.n, p, false);
+        const on = (a: Point & { w: number; h: number }, b: Point & { w: number; h: number }): boolean => Math.abs(a.x - b.x) < (a.w + b.w) / 2 + 6 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + 6;
+        for (const t of names) if (on(t, { ...p, w: me.w, h: me.h }) || (own && on(t, own))) cost += 80;
+        if (own) for (const b of others) if (on(own, { ...b.home, w: b.w, h: b.h })) cost += 80;
         for (const [s, t] of lines) {
           const off = offLine(p, s.home, t.home);
           if (off < me.h) cost += 60 - off;
