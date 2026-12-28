@@ -14,11 +14,14 @@ export type Artifact = Look & {
   link: string;
   /** The task it hangs on, by its key. */
   task?: string | null;
-  /** Other tasks it is connected to. */
+  /** What else it is connected to: tasks by their keys, artifacts by their nodes' ids. */
   also?: string[];
   /** What a chat was asked for, and whether it has yet to deliver. */
   prompt?: string;
   pending?: boolean;
+  /** Set on one that was a task, with the chat it had. */
+  was?: { done: boolean } | null;
+  session?: Session | null;
   x?: number;
   y?: number;
 };
@@ -32,7 +35,7 @@ export type ArtifactBridge = {
   link(v: string): Promise<string | null>;
   open(link: string): Promise<string | null | undefined>;
   copy(id: string, what?: "link"): Promise<void>;
-  menu(id: string, tasks: { key: string; text: string }[]): Promise<"connect" | "link" | "text" | "copy" | "copy-link" | "ask" | "edit-link" | "rename" | "delete" | null>;
+  menu(id: string, tasks: { key: string; text: string }[]): Promise<"task" | "fork" | "chat" | "back" | "connect" | "link" | "text" | "copy" | "copy-link" | "ask" | "edit-link" | "rename" | "delete" | null>;
   spaceMenu(): Promise<"task" | "artifact" | null>;
 };
 
@@ -54,13 +57,29 @@ type Page = {
   connected(): Promise<boolean>;
   working(session: string): boolean;
   color(t: Task): string;
+  /** Its chat opened. */
+  chat(a: Artifact): void;
+  /** Made a task again; what is in the way, when it cannot be. */
+  back(a: Artifact): string | undefined;
 };
+/** Something an artifact has a line to. */
+type End = { id: string; key: string; text: string; color: string };
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = ""): HTMLElementTagNameMap[K] => Object.assign(document.createElement(tag), { className: cls, textContent: text });
 /** A field as tall as what is in it. */
 const fit = (t: HTMLTextAreaElement): void => {
   t.style.height = "0";
   t.style.height = `${t.scrollHeight}px`;
+};
+/** A name in short lines, broken between words; a word longer than a line has one to itself. */
+const wrap = (s: string, wide = 14, most = 4): string => {
+  const lines: string[] = [];
+  for (const w of s.split(/\s+/).filter(Boolean)) {
+    const last = lines.length - 1;
+    if (last >= 0 && lines[last].length + 1 + w.length <= wide) lines[last] += ` ${w}`;
+    else lines.push(short(w, 28));
+  }
+  return lines.length > most ? `${lines.slice(0, most).join("\n")}…` : lines.join("\n");
 };
 const short = (s: string, n = 60): string => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 /** What a link is called until somebody names it: its last part, or the site. */
@@ -124,32 +143,40 @@ export class Artifacts {
       const there = new Set(this.list.map((a) => nodeId(a.id)));
       cy.nodes(".artifact").filter((n) => !there.has(n.id()) && n.id() !== this.writing?.node).remove();
       for (const a of this.list) {
-        const on = this.tasksOf(a).filter((t) => cy.getElementById(t.id).nonempty());
         if (cy.getElementById(nodeId(a.id)).empty()) {
           graph.shape(a, { x: a.x ?? 0, y: a.y ?? 0 });
-          if (a.x == null || a.y == null) come.push({ a, by: on[0]?.id });
+          if (a.x == null || a.y == null) come.push({ a, by: this.endsOf(a)[0]?.id });
         } else graph.reshape(a);
-        this.hang(a.id, on);
+        graph.tag(nodeId(a.id), this.title(a, nodeId(a.id) === this.over));
       }
+      for (const a of this.list) this.hang(a.id, this.endsOf(a));
     });
     for (const { a, by } of come) this.placed(a, graph.arrive(nodeId(a.id), by));
+    graph.sides();
   }
 
-  /** The tasks it is connected to, the one it came from first. */
-  private tasksOf(a: Artifact): Task[] {
-    return [...new Set([a.task, ...(a.also ?? [])])].flatMap((k) => (k ? (this.page.named(k) ?? []) : []));
+  /** What it is connected to that is on the graph, the task it came from first. */
+  private endsOf(a: Artifact): End[] {
+    const { graph } = this.page;
+    return [...new Set([a.task, ...(a.also ?? [])])].flatMap((k): End[] => {
+      const other = k?.startsWith("a:") ? this.get(bare(k)) : undefined;
+      const t = k && !other ? this.page.named(k) : undefined;
+      const n = graph.cy.getElementById(other ? k! : (t?.id ?? ""));
+      if (!k || n.empty()) return [];
+      return [{ id: n.id(), key: k, text: t?.text ?? other!.name, color: t ? this.page.color(t) : graph.lineOf(n as NodeSingular) }];
+    });
   }
 
-  /** The lines to its tasks drawn as they should be now. */
-  private hang(id: string, tasks: Task[]): void {
+  /** Its lines drawn as they should be now. */
+  private hang(id: string, ends: End[]): void {
     const { cy } = this.page.graph;
     const node = nodeId(id);
-    const want = new Map(tasks.map((t) => [`${node}<${t.id}`, t]));
-    cy.getElementById(node).connectedEdges(".art").filter((e) => !want.has(e.id())).remove();
+    const want = new Map(ends.map((t) => [`${node}<${t.id}`, t]));
+    cy.getElementById(node).connectedEdges(".art").filter((e) => e.target().id() === node && !want.has(e.id())).remove();
     for (const [line, t] of want) {
       const there = cy.getElementById(line);
-      if (there.nonempty()) there.data("color", this.page.color(t));
-      else cy.add({ group: "edges", data: { id: line, source: t.id, target: node, color: this.page.color(t) }, classes: "art" });
+      if (there.nonempty()) there.data("color", t.color);
+      else cy.add({ group: "edges", data: { id: line, source: t.id, target: node, color: t.color }, classes: "art" });
     }
   }
 
@@ -166,6 +193,7 @@ export class Artifacts {
 
   /** Where they were dragged, or pushed to, kept. */
   remember(): void {
+    this.page.graph.sides();
     for (const a of this.list) {
       const n = this.page.graph.cy.getElementById(nodeId(a.id));
       if (n.empty()) continue;
@@ -193,6 +221,51 @@ export class Artifacts {
     void this.put({ id: a.id, ...(a.task ? { also: [...(a.also ?? []), k] } : { task: k }) });
   }
 
+  /** The chat of one that was a task. */
+  sessionOf(node: string): Session | undefined {
+    return this.get(bare(node))?.session ?? undefined;
+  }
+  /** That chat, forked at last, or otherwise changed. */
+  keep(id: string, session: Session): void {
+    void this.put({ id, session });
+  }
+
+  /** A task grown out of it: a line joins them. */
+  grew(node: string, k: string): void {
+    const a = this.get(bare(node));
+    if (a && a.task !== k && !a.also?.includes(k)) void this.put({ id: a.id, also: [...(a.also ?? []), k] });
+  }
+
+  /** A task made into one, where it stands; false when it could not be kept. Its lines are the caller's to give (`task`, `also`). */
+  async solid(t: Task, at: Point, has: Pick<Artifact, "task" | "also" | "session">): Promise<string | null> {
+    if (!this.bridge || !this.stop()) return null;
+    const look = await this.bridge.look();
+    this.page.graph.shape(look, at, true);
+    const a = await this.put({ ...look, ...at, ...has, name: t.text, was: { done: t.done } });
+    if (a) return nodeId(a.id);
+    this.page.graph.cy.getElementById(nodeId(look.id)).remove();
+    return null;
+  }
+  /** What hung on a task that is an artifact now hangs on that. */
+  rehang(was: string, node: string): void {
+    for (const a of this.list) {
+      if (nodeId(a.id) === node || (a.task !== was && !a.also?.includes(was))) continue;
+      void this.put({ id: a.id, ...(a.task === was ? { task: null } : {}), also: [...(a.also ?? []).filter((k) => k !== was), node] });
+    }
+  }
+  /** One that is a task again (`k`) goes; what was joined to it is joined to the task. */
+  yield(a: Artifact, k: string): void {
+    this.list = this.list.filter((x) => x !== a);
+    const node = nodeId(a.id);
+    for (const x of this.list) {
+      const also = x.also ?? [];
+      if (also.includes(node)) void this.put({ id: x.id, also: also.map((o) => (o === node ? k : o)) });
+      else if (a.also?.includes(nodeId(x.id))) void this.put({ id: x.id, also: [...also, k] });
+    }
+    this.sync();
+    void this.bridge?.remove(a.id);
+  }
+
   // ——— Made ———
 
   /** On empty space: its name, or a link, written beside it. */
@@ -215,7 +288,7 @@ export class Artifacts {
     const look = await this.bridge.look();
     const node = nodeId(look.id);
     this.page.graph.shape(look, { x: 0, y: 0 });
-    this.hang(look.id, [t]);
+    this.hang(look.id, [{ id: t.id, key: key(t.text), text: t.text, color: this.page.color(t) }]);
     const at = this.page.graph.arrive(node, task);
     this.write(look, "Prompt", "What should it make?", "", false, async (prompt) => {
       const p = this.page.graph.cy.getElementById(node).position() ?? at;
@@ -255,6 +328,7 @@ export class Artifacts {
     box.append(head, field);
     const end = (): void => {
       if (box.isConnected) this.page.graph.only(null);
+      cy.getElementById(node).removeClass("quiet");
       box.remove();
       if (this.writing?.node === node) this.writing = null;
     };
@@ -281,6 +355,7 @@ export class Artifacts {
     });
     this.writing = { node, box, field, keep, drop, blurKeeps };
     this.page.graph.only(node);
+    cy.getElementById(node).addClass("quiet");
     this.follow();
     this.reveal(node, 270);
     field.focus();
@@ -315,34 +390,35 @@ export class Artifacts {
 
   // ——— On the graph ———
 
-  /** The name of the one under the cursor, right of it, and the rest of the graph stepped back so it can be read. */
+  /** Under the cursor, one still awaited says how that is going. */
   hover(node: string | null): void {
+    const was = this.over;
     this.over = node && !this.writing && !this.sheet ? node : null;
-    if (!this.writing?.box.isConnected) this.page.graph.only(this.over);
-    const a = this.over && this.get(bare(this.over));
-    this.label.hidden = !a;
-    if (!a) return;
-    this.label.classList.remove("wrong");
-    this.label.textContent = this.title(a);
-    this.follow();
+    this.label.hidden = true;
+    if (was) this.page.graph.cy.getElementById(was).removeClass("quiet");
+    for (const id of new Set([was, this.over])) {
+      const a = id && this.get(bare(id));
+      if (a) this.page.graph.tag(id, this.title(a, id === this.over));
+    }
   }
 
-  /** Its name, or while it is awaited, what was asked for and how that is going. */
-  private title(a: Artifact): string {
-    if (!a.pending) return a.name || "Untitled";
+  /** Its name, or while it is awaited, what was asked for; and how that is going. */
+  private title(a: Artifact, asked: boolean): string {
+    if (!a.pending) return wrap(a.name || "Untitled");
     const s = a.task ? this.page.session(a.task) : undefined;
-    return `${short(a.name || a.prompt || "")} · ${s && "id" in s && this.page.working(s.id) ? "being made" : "not made yet"}`;
+    return wrap(a.name || a.prompt || "") + (asked ? `\n${s && "id" in s && this.page.working(s.id) ? "being made" : "not made yet"}` : "");
   }
 
   /** Something that went wrong, said beside the shape for a while. */
   private say(node: string, text: string): void {
     this.hover(null);
     this.over = node;
-    this.label.textContent = text;
-    this.label.classList.add("wrong");
+    const lines = wrap(text, 28, 9);
+    this.label.textContent = lines;
+    this.page.graph.cy.getElementById(node).addClass("quiet");
     this.label.hidden = false;
     this.follow();
-    setTimeout(() => this.label.textContent === text && this.hover(null), 5000);
+    setTimeout(() => this.label.textContent === lines && this.hover(null), 5000);
   }
 
   /** What is written beside a shape stays beside it, wherever the graph goes. */
@@ -374,7 +450,13 @@ export class Artifacts {
     const a = this.get(bare(node));
     if (!a || !this.bridge) return;
     this.hover(null);
-    const pick = await this.bridge.menu(a.id, this.tasksOf(a).map((t) => ({ key: key(t.text), text: t.text })));
+    const pick = await this.bridge.menu(a.id, this.endsOf(a).map((t) => ({ key: t.key, text: t.text })));
+    if (pick === "task" || pick === "fork") return this.page.graph.aim(node, pick === "fork" ? "fork" : "same");
+    if (pick === "chat") return this.page.chat(a);
+    if (pick === "back") {
+      const wrong = this.page.back(a);
+      return wrong ? this.say(node, wrong) : undefined;
+    }
     if (pick === "connect") return this.page.graph.join(node);
     if (pick === "link") return this.visit(a);
     if (pick === "text") return this.open(a.id, "text");

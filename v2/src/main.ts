@@ -11,7 +11,7 @@ import { SHAPES, TINTS, tint, tinted } from "./invaders";
 import { mountUpdates } from "./update";
 import { mountGuide } from "./guide";
 import { connect } from "./connect";
-import { Artifacts } from "./artifacts";
+import { Artifacts, type Artifact } from "./artifacts";
 
 /** The emojis agents are told apart by, and the small marks a fork adds to its parent's. */
 const FACES = [..."😀😎🤓🥳😇🤠😴🤔😜🥸😤🤯🥶😈🤖👻👽🤡😺🙃😬🤩😷🤑🧐😵🤗🥹😏🫡"];
@@ -250,12 +250,13 @@ async function start() {
       if (!t) return;
       const k = key(t.text);
       const s = sessions[k];
-      const opts = { has: !!s, done: t.done, current: sessionOf(s), artifacts: mode === "graph" && artifacts.any() };
+      const opts = { has: !!s, done: t.done, current: sessionOf(s), artifacts: mode === "graph" && artifacts.any(), graph: mode === "graph" };
       // The same menu on the graph and on the sticky: macOS's own, with the sessions to plug into under Plug in.
       const pick = await store.menu(opts);
       if (!pick) return;
       if (pick.action === "artifact") return void artifacts.request(id);
       if (pick.action === "connect") return graph.join(id);
+      if (pick.action === "solid") return void actions.solid(id);
       if (pick.action === "toggle") return actions.toggle(id);
       if (pick.action === "delete") return actions.rename(id, "");
       if (pick.action === "rename") {
@@ -286,6 +287,10 @@ async function start() {
    */
   const follow = (pk: string, ck: string, how?: How): void => {
     const s = sessions[pk];
+    carry(s, ck, how, (id) => links.some(([a, b]) => a === pk && b !== ck && (sessions[b] as { id?: string } | undefined)?.id === id));
+  };
+  /** The same for a session wherever it is kept; `used` says whether a follow-up is on it already. */
+  const carry = (s: Session | undefined, ck: string, how: How | undefined, used: (id: string) => boolean): void => {
     if (!s) return;
     const id = sessionOf(s);
     // Asked for from the menu: the very same session, or a fork of it.
@@ -301,8 +306,7 @@ async function start() {
       sessions[ck] = { forkOf: s.forkOf };
       return;
     }
-    const taken = links.some(([a, b]) => a === pk && b !== ck && (sessions[b] as { id?: string } | undefined)?.id === s.id);
-    sessions[ck] = taken ? { forkOf: s.id } : { id: s.id };
+    sessions[ck] = used(s.id) ? { forkOf: s.id } : { id: s.id };
   };
 
   /** A task by the name an agent gives it. */
@@ -327,12 +331,55 @@ async function start() {
     },
     /** A task grown off another: a line joins them, kept beside the positions, not in the text. */
     spawn(from: string, text: string, at: Point, how?: How) {
+      // Out of an artifact: on the chat it had as a task, if it was one.
+      if (from.startsWith("a:")) {
+        carry(artifacts.sessionOf(from), key(text), how, (id) => Object.values(sessions).some((s) => "id" in s && s.id === id));
+        actions.add(text, at);
+        artifacts.grew(from, key(text));
+        return void measure();
+      }
       const parent = doc.tasks.find((x) => x.id === from);
       if (!parent) return;
       links.push([key(parent.text), key(text)]);
       follow(key(parent.text), key(text), how);
       actions.add(text, at);
       guide.did(how === "fork" ? "fork" : "followup");
+    },
+    /** A task made an artifact, in its place, with its lines and its chat. */
+    async solid(id: string) {
+      const t = task(id);
+      const at = t && graph.positions()[key(t.text)];
+      if (!t || !at) return;
+      const k = key(t.text);
+      const up = links.filter(([, b]) => b === k).map(([a]) => a);
+      const down = links.filter(([a]) => a === k).map(([, b]) => b);
+      const node = await artifacts.solid(t, at, { task: up[0] ?? null, also: [...up.slice(1), ...down], session: sessions[k] ?? null });
+      const i = doc.tasks.indexOf(t);
+      if (!node || i < 0) return;
+      doc.tasks.splice(i, 1);
+      if (!doc.tasks.some((x) => key(x.text) === k)) {
+        links = links.filter(([a, b]) => a !== k && b !== k);
+        delete sessions[k];
+        artifacts.rehang(k, node);
+      }
+      store.saveGraph(layout, links, sessions);
+      commit();
+      pulse();
+    },
+    /** The way back: a task again, with its lines and its chat. */
+    back(a: Artifact): string | undefined {
+      const k = key(a.name);
+      if (!k) return "It needs a name to be a task";
+      if (called(a.name)) return "There is a task with this name already";
+      doc.tasks.push({ id: newId(), text: a.name, done: !!a.was?.done });
+      layout[k] = { x: a.x ?? 0, y: a.y ?? 0 };
+      if (a.task && called(a.task)) links.push([a.task, k]);
+      for (const b of a.also ?? []) if (called(b)) links.push([k, b]);
+      if (a.session) sessions[k] = a.session;
+      store.saveGraph(layout, links, sessions);
+      commit();
+      artifacts.yield(a, k);
+      void measure();
     },
     /** A task made under another on the sticky: right below it (after its children), linked parent → child. */
     menu: (id: string) => terminal.menu(id),
@@ -477,6 +524,16 @@ async function start() {
     connected,
     working: (id) => states.get(id) === "working",
     color: (t) => ring(t).color,
+    async chat(a) {
+      const s = a.session;
+      if (!s || !(await connected())) return;
+      if ("id" in s) return store.open({ id: s.id });
+      // A fork not made yet is made now.
+      const id = crypto.randomUUID();
+      artifacts.keep(a.id, { id, from: s.forkOf });
+      store.open({ id, fork: s.forkOf });
+    },
+    back: (a) => actions.back(a),
   });
   if (import.meta.env.DEV) (window as unknown as { __cy: unknown }).__cy = graph.cy;
   const sticky = new Sticky(root, actions);
